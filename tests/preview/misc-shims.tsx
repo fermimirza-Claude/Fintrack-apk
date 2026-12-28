@@ -33,6 +33,18 @@ export const useSafeAreaInsets = () => ({ top: 24, bottom: 0, left: 0, right: 0 
 export function registerRootComponent(C: any) {
   createRoot(document.getElementById('root')!).render(<C />);
 }
+// Fake notification listener; tests fill window.__notif before the app starts.
+export const requireOptionalNativeModule = (name: string) => {
+  if (name !== 'NotifListener') return null;
+  const st = ((window as any).__notif ??= { granted: false, queue: [], config: null });
+  return {
+    isAccessGranted: async () => st.granted, openAccessSettings: async () => { st.opened = true; }, openAppInfo: async () => undefined,
+    setConfig: async (enabled: boolean, packages: string[]) => { st.config = { enabled, packages }; },
+    getPending: async () => [...st.queue], removePending: async (ids: string[]) => { st.queue = st.queue.filter((x: any) => !ids.includes(x.id)); },
+    clearPending: async () => { st.queue = []; },
+    listApps: async () => [{ packageName: 'x.bca', label: 'BCA mobile' }, { packageName: 'x.gopay', label: 'GoPay' }, { packageName: 'x.kamera', label: 'Kamera' }],
+  };
+};
 export const StatusBar = () => null;
 export const DateTimePickerAndroid = { open: () => undefined };
 

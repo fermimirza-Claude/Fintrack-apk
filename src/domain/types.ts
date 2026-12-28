@@ -172,3 +172,29 @@ export const TX_TYPE_LABEL: Record<TxType, string> = {
   expense: 'Pengeluaran',
   transfer: 'Transfer',
 };
+
+/** An app whose notifications are read, and the account its payments come from. */
+export interface NotifSource {
+  packageName: string;
+  label: string;
+  accountId: string | null;
+}
+
+export interface NotifCapture {
+  id: string;
+  packageName: string;
+  appLabel: string;
+  title: string;
+  body: string;
+  postedAt: number;
+  kind: 'payment' | 'transfer_out' | 'topup' | 'withdrawal' | 'incoming';
+  amount: number;
+  fee: number;
+  merchant: string | null;
+  method: PaymentMethod | null;
+  status: 'recorded' | 'review' | 'ignored';
+  reason: string | null;
+  /** Set only when the wording itself was unclear, so the user's decision can be reused. */
+  template: string | null;
+  txId: string | null;
+}

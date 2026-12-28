@@ -5,6 +5,8 @@ import { useApp, useData } from '../state/AppContext';
 import { Button, Card, Field, InfoNote, Input, ListItem, Screen, SectionHeader, Segmented, Sheet, Txt } from '../ui/components';
 import { loadDemoData } from '../services/demo';
 import { syncReminders } from '../services/notifications';
+import { syncCaptureConfig } from '../services/notifCapture';
+import NotifListener from '../../modules/notif-listener';
 import { space } from '../ui/theme';
 
 export default function SettingsScreen() {
@@ -13,7 +15,7 @@ export default function SettingsScreen() {
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
-  const info = useData(async (r) => ({ hasDemo: await r.hasDemoData(), count: await r.transactionCount(), accounts: (await r.listAccounts()).length, recurring: (await r.listRecurring()).length }));
+  const info = useData(async (r) => ({ hasDemo: await r.hasDemoData(), count: await r.transactionCount(), accounts: (await r.listAccounts()).length, recurring: (await r.listRecurring()).length, review: await r.captureCount('review') }));
 
   const toggleDemo = () => {
     if (info.data?.hasDemo) {
@@ -41,6 +43,8 @@ export default function SettingsScreen() {
     try {
       await repo.wipeAll(false);
       await syncReminders(repo);
+      await syncCaptureConfig(repo, NotifListener);
+      await NotifListener?.clearPending();
       setWipeOpen(false);
       notifyDataChanged();
       Alert.alert('Selesai', 'Seluruh data telah dihapus. Kategori bawaan dan akun "Dompet" dibuat ulang.');
@@ -57,7 +61,8 @@ export default function SettingsScreen() {
       <Card>
         <ListItem icon="wallet-outline" title="Akun" subtitle={info.data ? `${info.data.accounts} akun · tunai, bank, e-wallet, kartu kredit` : undefined} onPress={() => nav.navigate('Accounts')} />
         <ListItem icon="pricetags-outline" title="Kategori" subtitle="Kategori & subkategori pemasukan/pengeluaran" onPress={() => nav.navigate('Categories')} />
-        <ListItem icon="repeat-outline" title="Transaksi berulang & pengingat" subtitle={info.data ? `${info.data.recurring} jadwal` : undefined} onPress={() => nav.navigate('Recurring')} last />
+        <ListItem icon="repeat-outline" title="Transaksi berulang & pengingat" subtitle={info.data ? `${info.data.recurring} jadwal` : undefined} onPress={() => nav.navigate('Recurring')} />
+        <ListItem icon="notifications-outline" title="Catat otomatis dari notifikasi" subtitle={info.data?.review ? `${info.data.review} perlu dicek` : 'QRIS & transfer dari bank atau e-wallet'} onPress={() => nav.navigate('NotifCapture')} last />
       </Card>
 
       <SectionHeader title="Tampilan" />
@@ -84,7 +89,7 @@ export default function SettingsScreen() {
       </Card>
 
       <InfoNote icon="phone-portrait-outline">Semua data FinTrack disimpan secara lokal di perangkat ini (SQLite) dan tidak disinkronkan ke server atau perangkat lain. Gunakan Backup untuk memindahkan data atau mengamankannya.</InfoNote>
-      <Txt v="tiny" center>FinTrack 1.0.0</Txt>
+      <Txt v="tiny" center>FinTrack 1.1.0</Txt>
 
       <Sheet visible={wipeOpen} onClose={() => setWipeOpen(false)} title="Konfirmasi terakhir">
         <Txt v="body" style={{ marginBottom: space.md }}>Ketik <Txt v="bodyStrong" color={c.expense}>HAPUS</Txt> untuk menghapus {info.data?.count ?? 0} transaksi dan seluruh data lain secara permanen.</Txt>

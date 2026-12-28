@@ -64,13 +64,29 @@ npx expo run:android      # perangkat/emulator terhubung via USB/ADB
 | Laporan: 8 pilihan periode + rentang khusus, arus kas, tren, per kategori/akun/metode, rata-rata harian & bulanan, kenaikan terbesar, transaksi terbesar, tren saldo | ✅ |
 | Kalender transaksi dengan indikator masuk/keluar/transfer | ✅ |
 | Transaksi berulang (harian/mingguan/bulanan/tahunan, interval, tanggal akhir), otomatis atau konfirmasi manual, anti-dobel, pengingat notifikasi lokal | ✅ |
+| **Catat otomatis dari notifikasi** bank/e-wallet pilihan (QRIS, transfer, top up, tarik tunai), daftar "Perlu dicek", anti-dobel, kategori belajar dari koreksi | ✅ |
 | Ekspor CSV (rentang tanggal), laporan PDF, backup JSON, restore (ganti/gabung) dengan ringkasan & konfirmasi | ✅ |
 | Impor CSV: pemetaan kolom otomatis+manual, validasi per baris, deteksi duplikasi, ringkasan sebelum impor | ✅ |
 | PIN (hash SHA-256 bergaram berulang, kunci 30 detik setelah 5x salah) + biometrik; kunci ulang setelah 30 detik di latar belakang | ✅ |
 | Profil, tema sistem/terang/gelap, format tanggal, kelola akun & kategori (arsip bila sudah dipakai) | ✅ |
 | Data contoh (demo) bertanda khusus & bisa dihapus sekali ketuk; hapus seluruh data dengan konfirmasi berlapis (ketik HAPUS) | ✅ |
 
+### Catat otomatis dari notifikasi
+1. **Pengaturan → Catat otomatis dari notifikasi** → aktifkan → **Beri izin** → nyalakan FinTrack.
+   Bila tombolnya abu-abu (Android 13+, APK di luar Play Store): Info aplikasi → menu titik tiga → **Izinkan setelan terbatas**, lalu ulangi.
+2. **Tambah** aplikasi bank/e-wallet dan pilih akun FinTrack-nya.
+3. Pastikan notifikasi transaksi di aplikasi bank/e-wallet itu menyala.
+
+Notifikasi ditangkap di latar belakang dan masuk ke catatan saat FinTrack dibuka. Yang jelas langsung dicatat (tag `otomatis`); yang meragukan menunggu di **Perlu dicek**; promo, tagihan, uang masuk, dan transaksi gagal diabaikan.
+Aplikasi belajar dari Anda: setuju sekali atau abaikan dua kali pada format yang belum jelas, dan notifikasi serupa berikutnya diperlakukan sama. Nama, kategori, dan tujuan (mis. rekening sendiri) yang Anda koreksi dipakai lagi untuk merchant/penerima itu.
+Semua diproses di HP. Kode OTP dan notifikasi tanpa nominal dibuang sebelum disimpan; nomor rekening dan saldo disamarkan; teks notifikasi tidak ikut backup dan dihapus setelah 30 hari (kecuali yang masih perlu dicek).
+Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (pembaca teks), `src/services/notifCapture.ts`.
+
+### Catat cepat
+Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
+
 ### Keterbatasan yang diketahui
+- Pembaca notifikasi diuji dengan contoh teks buatan dan contoh dari proyek terbuka, belum dengan notifikasi asli tiap bank. Gunakan **Coba baca teks** untuk memeriksa format bank Anda.
 - APK belum diuji langsung di perangkat Android fisik (lihat bagian Testing).
 - Foto struk **tidak** ikut dalam backup JSON (hanya data). PIN sengaja tidak ikut backup.
 - Tidak ada sinkronisasi antarperangkat; data hanya di HP ini. Pindah HP = backup → restore.
@@ -93,7 +109,7 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 ```
 
 **Model data** (SQLite, uang = INTEGER rupiah):
-`accounts`, `categories` (subkategori via `parent_id`), `transactions`, `budgets` (unik per bulan+kategori), `recurring_transactions`, `app_settings`.
+`accounts`, `categories` (subkategori via `parent_id`), `transactions`, `budgets` (unik per bulan+kategori), `recurring_transactions`, `app_settings`, `notif_sources`, `notif_captures`.
 - Saldo akun **tidak disimpan** — selalu dihitung: saldo awal + pemasukan − pengeluaran − transfer keluar + transfer masuk. Edit/hapus transaksi tidak mungkin meninggalkan saldo basi.
 - Transfer = 1 baris `type='transfer'`; biaya transfer = baris `expense` terpisah yang tertaut (`linked_tx_id`) dan ikut terhapus.
 - Transaksi berulang: indeks unik `(recurring_id, recurring_date)` + `next_date` dimajukan dalam transaksi SQL yang sama → tidak pernah tercatat dobel.
@@ -111,10 +127,10 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 ## 4. Testing
 
 ```bash
-npm test            # 20 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
+npm test            # 37 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil saat dibuat: **20/20 lulus**, mencakup skenario brief:
+Hasil v1.1.0: **37/37 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

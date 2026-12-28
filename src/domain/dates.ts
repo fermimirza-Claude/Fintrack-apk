@@ -62,6 +62,12 @@ export function nowTimeJakarta(): string {
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
+/** Calendar date and time in WIB for an absolute instant (epoch ms). */
+export function jakartaDateTime(ms: number): { date: string; time: string } {
+  const d = new Date(ms + JAKARTA_OFFSET_MS);
+  return { date: toYMD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()), time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` };
+}
+
 export function nowIso(): string {
   return new Date(nowMs()).toISOString();
 }

@@ -13,6 +13,7 @@ import {
 import { Donut, IncomeExpenseBars, Sparkline } from '../ui/charts';
 import { formatRupiah, formatPercent } from '../domain/money';
 import { formatDate } from '../domain/dates';
+import { QuickEntry } from './QuickEntry';
 import { radius, space } from '../ui/theme';
 
 export default function DashboardScreen() {
@@ -22,6 +23,7 @@ export default function DashboardScreen() {
   const [mode, setMode] = useState<ChartMode>('monthly');
   const dash = useData(loadDashboard);
   const chart = useData((r) => loadChart(r, mode), [mode]);
+  const review = useData((r) => r.captureCount('review'));
   const d = dash.data;
 
   const addTx = (type: 'income' | 'expense' | 'transfer') => nav.navigate('TxForm', { type });
@@ -55,6 +57,21 @@ export default function DashboardScreen() {
               {d.hasDemo ? (
                 <InfoNote icon="flask-outline">Mode data contoh aktif. Angka di bawah termasuk data contoh. Hapus lewat Pengaturan → Data contoh.</InfoNote>
               ) : null}
+
+              {review.data ? (
+                <Card onPress={() => nav.navigate('NotifCapture')}>
+                  <Row>
+                    <IconBadge icon="notifications-outline" color={c.warning} size={36} />
+                    <View style={{ flex: 1 }}>
+                      <Txt v="bodyStrong">{review.data} transaksi perlu dicek</Txt>
+                      <Txt v="small">Dari notifikasi bank atau e-wallet, belum masuk catatan</Txt>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={c.textFaint} />
+                  </Row>
+                </Card>
+              ) : null}
+
+              <QuickEntry />
 
               {/* Hero: total balance */}
               <View style={{ backgroundColor: c.hero, borderRadius: radius.xl, padding: space.xl, marginBottom: space.md }}>

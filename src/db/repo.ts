@@ -2,7 +2,7 @@ import { addDays, isValidDate, isValidTime, monthRange, nowIso, shiftMonth, toda
 import { anchorDayOf, dueOccurrences, nextOccurrence } from '../domain/recurring';
 import type {
   Account, AccountType, AccountWithBalance, Budget, Category, CategoryKind, Frequency,
-  NewTransactionInput, PaymentMethod, RecurringRule, Transaction, TxFilter, TxType, TxView,
+  NewTransactionInput, NotifCapture, NotifSource, PaymentMethod, RecurringRule, Transaction, TxFilter, TxType, TxView,
 } from '../domain/types';
 import { DEFAULT_CATEGORIES } from './seed';
 import { newId, type Db, type SqlParam } from './types';
@@ -52,6 +52,12 @@ const mapRule = (r: Row): RecurringRule => ({
   note: r.note ?? '', frequency: r.frequency, interval: Number(r.interval_n), startDate: r.start_date,
   endDate: r.end_date ?? null, nextDate: r.next_date, anchorDay: Number(r.anchor_day), autoPost: !!r.auto_post,
   remind: !!r.remind, isActive: !!r.is_active, notificationId: r.notification_id ?? null, isDemo: !!r.is_demo,
+});
+
+const mapCapture = (r: Row): NotifCapture => ({
+  id: r.id, packageName: r.package, appLabel: r.app_label, title: r.title, body: r.body, postedAt: Number(r.posted_at),
+  kind: r.kind, amount: Number(r.amount), fee: Number(r.fee), merchant: r.merchant ?? null, method: r.method ?? null,
+  status: r.status, reason: r.reason ?? null, template: r.template ?? null, txId: r.tx_id ?? null,
 });
 
 const TX_VIEW_SELECT = `
@@ -774,6 +780,116 @@ export class Repo {
     await this.db.run('UPDATE recurring_transactions SET next_date = ?, is_active = ? WHERE id = ?', [next, ended ? 0 : 1, rule.id]);
   }
 
+  // ================= notification capture =================
+  async listNotifSources(): Promise<NotifSource[]> {
+    const rows = await this.db.all<Row>('SELECT * FROM notif_sources ORDER BY label');
+    return rows.map((r) => ({ packageName: r.package, label: r.label, accountId: r.account_id ?? null }));
+  }
+
+  async saveNotifSource(s: NotifSource): Promise<void> {
+    await this.db.run(
+      `INSERT INTO notif_sources (package, label, account_id) VALUES (?,?,?)
+       ON CONFLICT(package) DO UPDATE SET label = excluded.label, account_id = excluded.account_id`,
+      [s.packageName, s.label, s.accountId],
+    );
+  }
+
+  async deleteNotifSource(packageName: string): Promise<void> {
+    await this.db.run('DELETE FROM notif_sources WHERE package = ?', [packageName]);
+  }
+
+  /**
+   * Stores a capture and, when `input` is given, its transaction in one SQL transaction. The unique
+   * fingerprint makes this idempotent: returns null when the notification was handled before.
+   */
+  async addCapture(c: Omit<NotifCapture, 'id' | 'txId'>, fingerprint: string, input: NewTransactionInput | null): Promise<string | null> {
+    if (input) await this.validateTx(input);
+    const id = newId();
+    return this.db.transaction(async () => {
+      if (await this.db.first('SELECT id FROM notif_captures WHERE fingerprint = ?', [fingerprint])) return null;
+      const txId = input ? newId() : null;
+      if (input && txId) { await this.insertTxRow(txId, input, null); await this.insertFee(txId, input); }
+      await this.db.run(
+        `INSERT INTO notif_captures (id, fingerprint, package, app_label, title, body, posted_at, kind, amount, fee, merchant, method, status, reason, template, tx_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [id, fingerprint, c.packageName, c.appLabel, c.title, c.body, c.postedAt, c.kind, c.amount, c.fee, c.merchant, c.method, c.status, c.reason, c.template, txId],
+      );
+      return id;
+    });
+  }
+
+  async listCaptures(status: NotifCapture['status'], limit = 100): Promise<NotifCapture[]> {
+    const rows = await this.db.all<Row>('SELECT * FROM notif_captures WHERE status = ? ORDER BY posted_at DESC LIMIT ?', [status, limit]);
+    return rows.map(mapCapture);
+  }
+
+  async captureCount(status: NotifCapture['status']): Promise<number> {
+    const r = await this.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM notif_captures WHERE status = ?', [status]);
+    return Number(r?.n ?? 0);
+  }
+
+  async getCapture(id: string): Promise<NotifCapture | null> {
+    const r = await this.db.first<Row>('SELECT * FROM notif_captures WHERE id = ?', [id]);
+    return r ? mapCapture(r) : null;
+  }
+
+  /** Records a capture the user checked in the form. Refuses a second time, so a double tap is harmless. */
+  async recordCapture(id: string, input: NewTransactionInput): Promise<string> {
+    await this.validateTx(input);
+    const txId = newId();
+    await this.db.transaction(async () => {
+      const cur = await this.db.first<Row>('SELECT * FROM notif_captures WHERE id = ?', [id]);
+      if (!cur) throw new ValidationError('Notifikasi tidak ditemukan.');
+      if (cur.tx_id) throw new ValidationError('Notifikasi ini sudah dicatat.');
+      await this.insertTxRow(txId, input, null);
+      await this.insertFee(txId, input);
+      await this.db.run("UPDATE notif_captures SET status = 'recorded', reason = NULL, tx_id = ?, decision = ? WHERE id = ?", [txId, input.type, id]);
+    });
+    return txId;
+  }
+
+  async ignoreCapture(id: string): Promise<void> {
+    await this.db.run("UPDATE notif_captures SET status = 'ignored', reason = 'Diabaikan oleh Anda', decision = 'ignore' WHERE id = ? AND status = 'review'", [id]);
+  }
+
+  /** Same text from the same app shortly before: the app re-posted its notification. */
+  async hasRecentCapture(packageName: string, title: string, body: string, postedAt: number, windowMs: number): Promise<boolean> {
+    return !!(await this.db.first(
+      'SELECT id FROM notif_captures WHERE package = ? AND title = ? AND body = ? AND ABS(posted_at - ?) <= ?',
+      [packageName, title, body, postedAt, windowMs]));
+  }
+
+  /** The user's decisions for this app's wording, newest first: a transaction type or 'ignore'. */
+  async templateDecisions(packageName: string, template: string): Promise<string[]> {
+    const rows = await this.db.all<{ d: string }>(
+      'SELECT decision AS d FROM notif_captures WHERE package = ? AND template = ? AND decision IS NOT NULL ORDER BY posted_at DESC LIMIT 5',
+      [packageName, template]);
+    return rows.map((r) => r.d);
+  }
+
+  /** How the latest payment to this merchant is stored now, i.e. including the user's corrections. */
+  async lastForMerchant(merchant: string): Promise<Pick<Transaction, 'type' | 'title' | 'categoryId' | 'toAccountId'> | null> {
+    const r = await this.db.first<Row>(
+      `SELECT t.* FROM notif_captures c JOIN transactions t ON t.id = c.tx_id
+       WHERE LOWER(c.merchant) = LOWER(?) ORDER BY t.updated_at DESC, c.posted_at DESC LIMIT 1`, [merchant]);
+    return r ? mapTx(r) : null;
+  }
+
+  /** Category the user last used for this merchant, so one correction teaches the next recording. */
+  async lastCategoryFor(title: string): Promise<string | null> {
+    const r = await this.db.first<{ id: string }>(
+      `SELECT t.category_id AS id FROM transactions t JOIN categories c ON c.id = t.category_id
+       WHERE t.type = 'expense' AND t.is_demo = 0 AND c.is_archived = 0 AND LOWER(t.title) = LOWER(?)
+       ORDER BY t.updated_at DESC LIMIT 1`, [title.trim()]);
+    return r?.id ?? null;
+  }
+
+  /** Drops old ignored items and clears the stored text of old recorded ones. */
+  async pruneCaptures(olderThan: number): Promise<void> {
+    await this.db.run("DELETE FROM notif_captures WHERE status = 'ignored' AND decision IS NULL AND posted_at < ?", [olderThan]);
+    await this.db.run("UPDATE notif_captures SET title = '', body = '' WHERE status <> 'review' AND posted_at < ?", [olderThan]);
+  }
+
   // ================= maintenance =================
   async hasDemoData(): Promise<boolean> {
     const r = await this.db.first<{ n: number }>(
@@ -797,6 +913,8 @@ export class Repo {
   /** Deletes ALL user data and re-seeds defaults. Settings (incl. PIN) are kept unless wipeSettings. */
   async wipeAll(wipeSettings = false): Promise<void> {
     await this.db.transaction(async () => {
+      await this.db.run('DELETE FROM notif_captures');
+      await this.db.run('DELETE FROM notif_sources');
       await this.db.run('DELETE FROM transactions WHERE linked_tx_id IS NOT NULL');
       await this.db.run('DELETE FROM transactions');
       await this.db.run('DELETE FROM recurring_transactions');

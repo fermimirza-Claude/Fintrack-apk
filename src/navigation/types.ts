@@ -3,7 +3,7 @@ import type { TxType } from '../domain/types';
 
 export type RootStackParamList = {
   Tabs: undefined;
-  TxForm: { id?: string; type?: TxType; duplicateOf?: string } | undefined;
+  TxForm: { id?: string; type?: TxType; duplicateOf?: string; captureId?: string } | undefined;
   TxFiltered: { title: string; categoryIds?: string[]; from?: string; to?: string; accountId?: string; type?: TxType };
   Accounts: undefined;
   AccountForm: { id?: string } | undefined;
@@ -11,6 +11,7 @@ export type RootStackParamList = {
   CategoryForm: { id?: string; kind: 'income' | 'expense'; parentId?: string | null };
   Recurring: undefined;
   RecurringForm: { id?: string } | undefined;
+  NotifCapture: undefined;
   Backup: undefined;
   ImportCsv: undefined;
   Security: undefined;

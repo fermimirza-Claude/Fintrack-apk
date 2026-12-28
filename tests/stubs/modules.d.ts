@@ -75,7 +75,10 @@ declare module '@react-navigation/bottom-tabs' {
 declare module '@react-native-community/datetimepicker' {
   export const DateTimePickerAndroid: { open(opts: any): void };
 }
-declare module 'expo' { export function registerRootComponent(c: any): void }
+declare module 'expo' {
+  export function registerRootComponent(c: any): void;
+  export function requireOptionalNativeModule<T>(name: string): T | null;
+}
 declare module 'expo-status-bar' { export const StatusBar: any }
 declare module 'expo-sqlite' {
   export interface SQLiteDatabase {
@@ -142,3 +145,4 @@ declare const console: any;
 declare function requestAnimationFrame(cb: () => void): any;
 declare function cancelAnimationFrame(id: any): void;
 declare function setTimeout(cb: () => void, ms?: number): any;
+declare function clearTimeout(id: any): void;

@@ -11,6 +11,8 @@ export const BACKUP_TABLES: { table: string; columns: string[]; order: string }[
   { table: 'transactions', order: '(linked_tx_id IS NOT NULL), date, created_at', columns: ['id', 'type', 'amount', 'title', 'category_id', 'account_id', 'to_account_id', 'date', 'time', 'payment_method', 'note', 'tags', 'receipt_uri', 'linked_tx_id', 'recurring_id', 'recurring_date', 'is_demo', 'created_at', 'updated_at'] },
   { table: 'budgets', order: 'month', columns: ['id', 'month', 'category_id', 'amount'] },
   { table: 'recurring_transactions', order: 'next_date', columns: ['id', 'type', 'amount', 'title', 'category_id', 'account_id', 'to_account_id', 'payment_method', 'note', 'frequency', 'interval_n', 'start_date', 'end_date', 'next_date', 'anchor_day', 'auto_post', 'remind', 'is_active', 'notification_id', 'is_demo'] },
+  // Which apps are read and their account. Captured notification text is never backed up.
+  { table: 'notif_sources', order: 'label', columns: ['package', 'label', 'account_id'] },
   { table: 'app_settings', order: 'key', columns: ['key', 'value'] },
 ];
 
@@ -81,6 +83,7 @@ export function parseBackup(text: string): { backup: BackupFile; summary: Backup
   for (const b of obj.data.budgets) {
     if (!catIds.has(b.category_id)) throw new BackupError('Backup tidak konsisten: anggaran merujuk kategori yang tidak ada.');
   }
+  for (const n of obj.data.notif_sources) if (n.account_id && !accIds.has(n.account_id)) n.account_id = null;
   const summary: BackupSummary = {
     accounts: obj.data.accounts.length,
     categories: obj.data.categories.length,
@@ -99,7 +102,9 @@ export function parseBackup(text: string): { backup: BackupFile; summary: Backup
  */
 export async function restoreBackup(db: Db, backup: BackupFile, mode: 'replace' | 'merge'): Promise<void> {
   await db.transaction(async () => {
+    const sources = await db.all<Record<string, SqlParam>>('SELECT package, label, account_id FROM notif_sources');
     if (mode === 'replace') {
+      await db.run('DELETE FROM notif_sources');
       await db.run('DELETE FROM transactions WHERE linked_tx_id IS NOT NULL');
       await db.run('DELETE FROM transactions');
       await db.run('DELETE FROM recurring_transactions');
@@ -119,6 +124,11 @@ export async function restoreBackup(db: Db, backup: BackupFile, mode: 'replace' 
         const params = t.columns.map((c) => (r[c] === undefined ? defaultFor(t.table, c) : r[c]));
         await db.run(sql, params);
       }
+    }
+    // Deleting accounts unlinks the apps chosen on this phone; put back those the backup lacks (older backups have none).
+    for (const n of sources) {
+      await db.run('INSERT OR IGNORE INTO notif_sources (package, label, account_id) VALUES (?, ?, (SELECT id FROM accounts WHERE id = ?))',
+        [n.package, n.label, n.account_id]);
     }
     await db.run("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('seeded', '1')");
   });

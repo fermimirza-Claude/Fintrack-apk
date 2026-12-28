@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
@@ -14,6 +14,8 @@ import { setIdGenerator } from './src/db/types';
 import { AppProvider, readSettings, useApp, type AppSettings } from './src/state/AppContext';
 import { syncReminders } from './src/services/notifications';
 import { uuid } from './src/services/platform';
+import { processPending, syncCaptureConfig } from './src/services/notifCapture';
+import NotifListener from './modules/notif-listener';
 import { light } from './src/ui/theme';
 import type { RootStackParamList, TabParamList } from './src/navigation/types';
 
@@ -26,6 +28,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { AccountFormScreen, AccountsScreen } from './src/screens/AccountsScreens';
 import { CategoriesScreen, CategoryFormScreen } from './src/screens/CategoriesScreens';
 import { RecurringFormScreen, RecurringScreen } from './src/screens/RecurringScreens';
+import { NotifCaptureScreen } from './src/screens/NotifScreens';
 import { BackupScreen, ImportCsvScreen } from './src/screens/BackupScreens';
 import { LockScreen, ProfileScreen, SecurityScreen } from './src/screens/SecurityScreens';
 
@@ -73,6 +76,18 @@ function Root() {
   const [locked, setLocked] = useState(settings.lockEnabled);
   const bgAt = useRef<number | null>(null);
 
+  // Notifications captured in the background become transactions when the app is opened.
+  const importNotifications = useCallback(async () => {
+    try {
+      await syncCaptureConfig(repo, NotifListener);
+      const r = await processPending(repo, NotifListener);
+      if (r.recorded + r.review > 0) notifyDataChanged();
+    } catch (e) {
+      console.warn('importNotifications failed', e);
+    }
+  }, [repo, notifyDataChanged]);
+  useEffect(() => { importNotifications(); }, [importNotifications]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (s) => {
       if (s === 'background') bgAt.current = Date.now();
@@ -82,10 +97,11 @@ function Root() {
         // A new day may have started while the app was in the background.
         const created = await repo.materializeDue().catch(() => 0);
         if (created > 0) { notifyDataChanged(); syncReminders(repo); }
+        await importNotifications();
       }
     });
     return () => sub.remove();
-  }, [settings.lockEnabled, repo, notifyDataChanged]);
+  }, [settings.lockEnabled, repo, notifyDataChanged, importNotifications]);
 
   const navTheme = c.mode === 'dark'
     ? { ...DarkTheme, colors: { ...DarkTheme.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.accent } }
@@ -108,6 +124,7 @@ function Root() {
         <Stack.Screen name="CategoryForm" component={CategoryFormScreen} options={{ title: 'Kategori' }} />
         <Stack.Screen name="Recurring" component={RecurringScreen} options={{ title: 'Transaksi berulang' }} />
         <Stack.Screen name="RecurringForm" component={RecurringFormScreen} options={{ title: 'Transaksi berulang' }} />
+        <Stack.Screen name="NotifCapture" component={NotifCaptureScreen} options={{ title: 'Catat otomatis' }} />
         <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup & data' }} />
         <Stack.Screen name="ImportCsv" component={ImportCsvScreen} options={{ title: 'Impor CSV' }} />
         <Stack.Screen name="Security" component={SecurityScreen} options={{ title: 'PIN & biometrik' }} />

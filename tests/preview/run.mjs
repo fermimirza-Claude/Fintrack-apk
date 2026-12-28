@@ -65,21 +65,23 @@ const browser = await chromium.launch();
 const errors = [];
 const results = [];
 
-async function session({ width, height, scheme, demo, name, steps }) {
+async function session({ width, height, scheme, demo, name, steps, notif }) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${name}] console: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${name}] console: ${m.text()}`); });
   await page.exposeFunction('dbCall', (op, sql, params) => dbCall(op, sql, params));
   await page.exposeFunction('nodeSha256', (str) => createHash('sha256').update(str).digest('hex'));
   // Freeze time: 23 Oct 2026 10:00 WIB
-  await page.addInitScript(({ scheme }) => {
+  await page.addInitScript(({ scheme, notif }) => {
+    if (notif) window.__notif = notif;
     const fixed = Date.UTC(2026, 9, 23, 3, 0, 0);
     const RealDate = Date;
     // @ts-ignore
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } };
     window.__scheme = scheme;
-  }, { scheme });
+  }, { scheme, notif });
+  await page.goto('about:blank'); // init scripts only run on a navigation
   await page.setContent(html);
   await page.waitForTimeout(900);
   if (demo) {
@@ -105,6 +107,48 @@ const scrollMain = (y) => async (page) => {
 
 // 1) Empty state on a small Android screen (360×740)
 await session({ width: 360, height: 740, scheme: 'light', name: 'empty', steps: [shot('01_dashboard_kosong_360.png')] });
+
+// 1b) Automatic recording: choose an app, grant access, reopen with queued notifications, check one
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'notif-setup', steps: [
+    tapLabel('Pengaturan'), tapText('Catat otomatis dari notifikasi'), shot('30_notif_awal.png'),
+    async (page) => { await page.getByRole('switch').first().click(); await page.waitForTimeout(500); }, shot('31_notif_izin.png'),
+    tapText('Beri izin'), async (page) => { results.push(`notif_settings_opened=${await page.evaluate(() => !!window.__notif.opened)}`); },
+    tapText('Tambah aplikasi'), shot('32_notif_pilih_app.png'), tapText('BCA mobile'), shot('33_notif_akun.png'),
+    tapText('Buat akun baru “BCA mobile”'), shot('34_notif_aktif.png'),
+    async (page) => { results.push(`notif_config=${JSON.stringify(await page.evaluate(() => window.__notif.config))}`); },
+  ],
+});
+const at = (min) => Date.UTC(2026, 9, 23, 2, min, 0);
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'notif-use',
+  notif: { granted: true, config: null, queue: [
+    { id: 'a', packageName: 'x.bca', title: 'Transaksi berhasil', text: 'Pembayaran QRIS Rp25.000 ke Kopi ABC berhasil', postedAt: at(0) },
+    { id: 'b', packageName: 'x.bca', title: 'Transaksi', text: 'Pembayaran Rp75.000 ke Toko Maju sedang diproses. Rekening 1234567890', postedAt: at(20) },
+    { id: 'c', packageName: 'x.bca', title: 'Transfer masuk', text: 'Transfer masuk Rp500.000 dari ANDI', postedAt: at(30) },
+  ] },
+  steps: [
+    shot('35_dashboard_perlu_dicek.png'), tapText('1 transaksi perlu dicek'), shot('36_notif_perlu_dicek.png'),
+    tapText('Ubah'), shot('37_form_cek.png'), tapText('Simpan transaksi'),
+    async (page) => { await page.waitForTimeout(800); results.push(`notif_recorded=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE tags = 'otomatis'", []).n}`, `notif_review_left=${dbCall('first', "SELECT COUNT(*) AS n FROM notif_captures WHERE status = 'review'", []).n}`); },
+    scrollMain(500), tapText('Diabaikan'), shot('38_notif_riwayat.png'),
+    async (page) => { await page.getByPlaceholder('Contoh: Pembayaran QRIS Rp25.000 ke Kopi ABC berhasil').fill('Transfer Rp50.000 ke RINA berhasil'); }, scrollMain(2000), shot('39_notif_coba.png'),
+  ],
+});
+// 1c) Quick entry on the dashboard
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'quick', steps: [
+    shot('40_catat_cepat.png'),
+    async (page) => { await page.getByLabel('Catat cepat').fill('nasi goreng 22rb, bensin 100rb bca mobile'); await page.waitForTimeout(700); }, shot('41_catat_cepat_pratinjau.png'),
+    tapText('Catat 2 transaksi'), shot('42_catat_cepat_selesai.png'),
+    async (page) => { results.push(`quick_saved=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE title IN ('Nasi goreng','Bensin')", []).n}`); },
+    tapText('Batalkan'),
+    async (page) => { await page.waitForTimeout(500); results.push(`quick_undone=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE title IN ('Nasi goreng','Bensin')", []).n === 0}`); },
+  ],
+});
+for (const t of ['notif_captures', 'notif_sources', 'transactions']) db.exec(`DELETE FROM ${t}`);
+db.exec("DELETE FROM accounts WHERE id <> 'acc_cash'");
+db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key = 'last_account_id'");
 
 // 2) Full flow with demo data (390×844)
 await session({
@@ -174,4 +218,4 @@ await session({ width: 390, height: 844, scheme: 'dark', name: 'dark', steps: [s
 
 await browser.close();
 writeFileSync(path.join(out, 'result.json'), JSON.stringify({ results, errors }, null, 2));
-console.log(JSON.stringify({ shots: results.length, errors }, null, 2));
+console.log(JSON.stringify({ shots: results.length, checks: results.filter((r) => r.includes('=')), errors }, null, 2));

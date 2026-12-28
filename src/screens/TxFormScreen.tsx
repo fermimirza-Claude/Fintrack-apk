@@ -10,7 +10,8 @@ import { DateField, TimeField } from '../ui/DateField';
 import { ValidationError } from '../db/repo';
 import { formatAmountTyping, formatRupiah, parseRupiahInput } from '../domain/money';
 import { nowTimeJakarta, todayJakarta } from '../domain/dates';
-import type { Account, Category, PaymentMethod, TxType } from '../domain/types';
+import { proposeTransaction } from '../services/notifCapture';
+import type { Account, Category, NotifCapture, PaymentMethod, TxType } from '../domain/types';
 import { PAYMENT_METHOD_LABEL } from '../domain/types';
 import { deleteReceipt, pickReceipt } from '../services/files';
 import type { RootScreen } from '../navigation/types';
@@ -21,7 +22,9 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
   const insets = useSafeAreaInsets();
   const editId = route.params?.id;
   const dupId = route.params?.duplicateOf;
-  const [loaded, setLoaded] = useState(!editId && !dupId);
+  const captureId = route.params?.captureId;
+  const [loaded, setLoaded] = useState(!editId && !dupId && !captureId);
+  const [capture, setCapture] = useState<NotifCapture | null>(null);
   const [type, setType] = useState<TxType>(route.params?.type ?? 'expense');
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
@@ -44,8 +47,8 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
   const [saving, setSaving] = useState(false);
 
   useLayoutEffect(() => {
-    navigation.setOptions({ title: editId ? 'Detail transaksi' : dupId ? 'Duplikat transaksi' : 'Transaksi baru' });
-  }, [navigation, editId, dupId]);
+    navigation.setOptions({ title: editId ? 'Detail transaksi' : dupId ? 'Duplikat transaksi' : captureId ? 'Cek transaksi' : 'Transaksi baru' });
+  }, [navigation, editId, dupId, captureId]);
 
   useEffect(() => {
     (async () => {
@@ -60,6 +63,14 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
         setAccountId(t.accountId); setToAccountId(t.toAccountId); setFee(t.fee ? formatAmountTyping(String(t.fee)) : '');
         setMethod(t.paymentMethod); setNote(t.note); setTags(t.tags.join(' '));
         if (editId) { setDate(t.date); setTime(t.time); setReceipt(t.receiptUri); setLinkedTo(t.linkedTxId); setIsRecurring(!!t.recurringId); }
+      } else if (captureId) {
+        const cap = await repo.getCapture(captureId);
+        if (!cap) { Alert.alert('Notifikasi tidak ditemukan'); navigation.goBack(); return; }
+        const source = (await repo.listNotifSources()).find((s) => s.packageName === cap.packageName);
+        const { input: v } = await proposeTransaction(repo, cap, `${cap.title}\n${cap.body}`, source?.accountId ?? null, cap.postedAt);
+        setCapture(cap); setType(v.type); setAmount(formatAmountTyping(String(v.amount))); setTitle(v.title); setCategoryId(v.categoryId);
+        setAccountId(v.accountId); setToAccountId(v.toAccountId ?? null); setFee(v.fee ? formatAmountTyping(String(v.fee)) : '');
+        setDate(v.date); setTime(v.time); setMethod(v.paymentMethod ?? null); setNote(v.note ?? ''); setTags((v.tags ?? []).join(' '));
       } else {
         const lastAcc = await repo.getSetting('last_account_id');
         const active = acc.filter((a) => a.isActive);
@@ -67,7 +78,7 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
       }
       setLoaded(true);
     })();
-  }, [repo, editId, dupId, navigation]);
+  }, [repo, editId, dupId, captureId, navigation]);
 
   const activeAccounts = accounts.filter((a) => a.isActive || a.id === accountId || a.id === toAccountId);
   const catOptions: SelectOption[] = useMemo(() => {
@@ -114,6 +125,7 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
         fee: type === 'transfer' ? parseRupiahInput(fee) ?? 0 : undefined,
       };
       if (editId) await repo.updateTransaction(editId, input);
+      else if (captureId) await repo.recordCapture(captureId, input);
       else await repo.createTransaction(input);
       await repo.setSetting('last_account_id', accountId!);
       notifyDataChanged();
@@ -163,12 +175,14 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
         <Segmented value={type} onChange={changeType} options={[{ value: 'expense', label: 'Pengeluaran' }, { value: 'income', label: 'Pemasukan' }, { value: 'transfer', label: 'Transfer' }]} />
         {isRecurring ? <View style={{ marginTop: space.md }}><InfoNote icon="repeat">Transaksi ini dicatat otomatis dari transaksi berulang.</InfoNote></View> : null}
 
+        {capture ? <View style={{ marginTop: space.md }}><InfoNote icon="notifications-outline">{[capture.appLabel, capture.title, capture.body].filter(Boolean).join(' — ')}</InfoNote></View> : null}
+
         <View style={{ alignItems: 'center', paddingVertical: space.xl }}>
           <Txt v="small">Nominal</Txt>
           <Row gap={4} style={{ marginTop: 4 }}>
             <Txt v="h2" color={typeColor}>Rp</Txt>
             <TextInput value={amount} onChangeText={(t) => { setAmount(formatAmountTyping(t)); if (errors.amount) setErrors((e) => ({ ...e, amount: '' })); }}
-              keyboardType="number-pad" placeholder="0" placeholderTextColor={c.textFaint} autoFocus={!editId} maxLength={19}
+              keyboardType="number-pad" placeholder="0" placeholderTextColor={c.textFaint} autoFocus={!editId && !captureId} maxLength={19}
               accessibilityLabel="Nominal" style={{ fontSize: 38, fontWeight: '700', color: typeColor, minWidth: 80, textAlign: 'center', padding: 0 }} />
           </Row>
           {errors.amount ? <Txt v="small" color={c.expense}>{errors.amount}</Txt> : null}

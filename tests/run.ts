@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { migrate } from '../src/db/migrations';
+import { MIGRATIONS, migrate } from '../src/db/migrations';
 import { Repo, ValidationError, budgetStatusOf } from '../src/db/repo';
 import { addDays, addMonths, formatDate, setClock, todayJakarta, startOfWeek } from '../src/domain/dates';
 import { formatRupiah, formatRupiahCompact, parseRupiahInput, percentChange } from '../src/domain/money';
@@ -15,6 +15,8 @@ import { buildImportPlan, dupKey, guessMapping, parseCsv, parseFlexibleAmount, p
 import { loadChart, loadDashboard, loadReport } from '../src/services/dashboard';
 import { loadDemoData } from '../src/services/demo';
 import { openNodeDb } from './nodeDb';
+import { registerNotifTests } from './notif';
+import { registerQuickTests } from './quick';
 
 // Freeze "now" at 23 Oct 2026 10:00 WIB (03:00 UTC)
 setClock(() => Date.UTC(2026, 9, 23, 3, 0, 0));
@@ -397,6 +399,20 @@ test('Insight: tidak muncul bila data kurang; tidak membagi dengan nol', () => {
   const ins2 = buildInsights({ ...base, txCount: 10, prevExpense: 40_000, income: 100_000 });
   assert.ok(ins2.some((i) => i.text.includes('25% lebih tinggi')));
 });
+
+test('Migrasi v1 → v3: data lama tetap utuh', async () => {
+  const db = openNodeDb();
+  await db.exec(MIGRATIONS[0] + 'PRAGMA user_version = 1;');
+  const repo = new Repo(db);
+  await repo.ensureSeed();
+  await repo.createTransaction({ type: 'expense', amount: 5000, title: 'Lama', categoryId: 'cat_food', accountId: 'acc_cash', date: D, time: '10:00' });
+  assert.equal(await migrate(db), 3);
+  assert.equal((await repo.listTransactions())[0].title, 'Lama');
+  assert.equal((await repo.listNotifSources()).length, 0);
+});
+
+registerNotifTests(test, fresh);
+registerQuickTests(test, fresh);
 
 (async () => {
   let pass = 0;

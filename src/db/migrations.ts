@@ -104,6 +104,41 @@ export const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2 — automatic recording from bank / e-wallet notifications
+  `
+  CREATE TABLE IF NOT EXISTS notif_sources (
+    package TEXT PRIMARY KEY NOT NULL,
+    label TEXT NOT NULL,
+    account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS notif_captures (
+    id TEXT PRIMARY KEY NOT NULL,
+    fingerprint TEXT NOT NULL UNIQUE,
+    package TEXT NOT NULL,
+    app_label TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    posted_at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 0,
+    fee INTEGER NOT NULL DEFAULT 0,
+    merchant TEXT,
+    method TEXT,
+    status TEXT NOT NULL CHECK (status IN ('recorded','review','ignored')),
+    reason TEXT,
+    tx_id TEXT REFERENCES transactions(id) ON DELETE SET NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_capture_status ON notif_captures(status, posted_at);
+  CREATE INDEX IF NOT EXISTS idx_capture_tx ON notif_captures(tx_id);
+  `,
+  // v3 — learn from what the user does with a notification
+  // template: wording without names/numbers. decision: what the user chose for it, NULL when automatic.
+  `
+  ALTER TABLE notif_captures ADD COLUMN template TEXT;
+  ALTER TABLE notif_captures ADD COLUMN decision TEXT;
+  CREATE INDEX IF NOT EXISTS idx_capture_template ON notif_captures(package, template);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
