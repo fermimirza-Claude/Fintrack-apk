@@ -39,9 +39,9 @@ export function register12Tests(test: Test, fresh: () => Promise<{ db: any; repo
     await repo.saveNotifSource({ packageName: 'bank', label: 'BCA', accountId: 'acc_cash' });
     await repo.setSetting(ENABLED_KEY, '1');
     const bank: RawNotif = { ...note('Pembayaran QRIS Rp25.000 ke Kopi ABC berhasil'), packageName: 'bank' };
-    assert.deepEqual(await processPending(repo, native([bank, note('kopi 25rb', 3), note('kopi 10rb teh 5rb', 4)])), { recorded: 1, review: 2 });
+    assert.deepEqual(await processPending(repo, native([bank, note('kopi 25rb', 3), note('kopi 10rb 5rb', 4)])), { recorded: 1, review: 2 });
     const review = await repo.listCaptures('review');
-    assert.deepEqual(review.map((r) => [r.body, r.amount]), [['kopi 10rb teh 5rb', 10000], ['kopi 25rb', 25000]]);
+    assert.deepEqual(review.map((r) => [r.body, r.amount]), [['kopi 10rb 5rb', 10000], ['kopi 25rb', 25000]]);
     assert.ok(await approveCapture(repo, review[1]));
     assert.equal(await repo.transactionCount(), 2);
   });

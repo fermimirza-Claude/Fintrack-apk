@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:minWidth="40dp" android:minHeight="40dp" android:updatePeriodMillis="0"
+  android:initialLayout="@layout/fintrack_voice_widget" android:previewImage="@drawable/ic_fintrack_mic"
+  android:description="@string/fintrack_voice_description" android:resizeMode="none" android:widgetCategory="home_screen" />

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Repo } from '../src/db/repo';
 import { matchAccount, parseQuick } from '../src/domain/quickEntry';
 import { guessWordCategoryId } from '../src/domain/notifParser';
-import { planQuick, saveQuick } from '../src/services/quickEntry';
+import { bestHeard, planQuick, saveQuick } from '../src/services/quickEntry';
 
 type Test = (name: string, fn: () => Promise<void> | void) => void;
 const acc = (name: string, type = 'bank') => ({ id: name, name, type }) as any;
@@ -31,7 +31,7 @@ export function registerQuickTests(test: Test, fresh: () => Promise<{ db: any; r
       const r = parseQuick(text, ACC, T);
       assert.deepEqual(r.items?.map((i) => [i.title, i.amount, i.type, i.account?.name ?? null, i.toAccount?.name ?? null, i.date]), want, `${text} -> ${r.error}`);
     }
-    for (const bad of ['kopi', '25rb', 'kopi 25rb teh 10rb', 'top up ovo 50rb', 'tarik tunai 100rb', 'kopi 5', 'x 08123456789', 'makan 10rb tgl 40', 'kopi 25rb, teh']) assert.ok(parseQuick(bad, ACC, T).error, bad);
+    for (const bad of ['kopi', '25rb', 'kopi 25rb 10rb', 'top up ovo 50rb', 'tarik tunai 100rb', 'kopi 5', 'x 08123456789', 'makan 10rb tgl 40', 'kopi 25rb, teh']) assert.ok(parseQuick(bad, ACC, T).error, bad);
     assert.deepEqual(parseQuick('  ', ACC, T), { items: [], error: null });
   });
 
@@ -58,5 +58,12 @@ export function registerQuickTests(test: Test, fresh: () => Promise<{ db: any; r
     await assert.rejects(() => saveQuick(repo, broken));
     assert.equal(await repo.transactionCount(), 0);
     assert.match((await planQuick(repo, 'top up dompet 50rb')).error!, /akun asal/);
+  });
+
+  test('Suara: tebakan pertama yang terbaca dipakai, tidak ada yang tersimpan sebelum ditekan', async () => {
+    const { repo } = await fresh();
+    assert.equal(await bestHeard(repo, ['kopi dulu ribu', 'kopi 20 ribu', 'kopi 25 ribu']), 'kopi 20 ribu');
+    assert.equal(await bestHeard(repo, ['halo halo', 'halo']), 'halo halo'); assert.equal(await bestHeard(repo, []), '');
+    assert.equal(await repo.transactionCount(), 0);
   });
 }

@@ -44,6 +44,12 @@ class NotifListenerModule : Module() {
       if (enabled) QuickPanel.show(context) else QuickPanel.hide(context)
     }
 
+    AsyncFunction("startVoice") { context.startActivity(VoiceActivity.intent(context)) }
+
+    AsyncFunction("takeVoiceDraft") { NotifStore.takeVoiceDraft(context) }
+
+    AsyncFunction("pinVoiceWidget") { VoiceWidget.pin(context) }
+
     AsyncFunction("setEveningSummary") { enabled: Boolean ->
       NotifStore.setFlag(context, NotifStore.SUMMARY, enabled)
       EveningSummary.schedule(context)

@@ -63,6 +63,7 @@ declare module '@react-navigation/native' {
   export function useNavigation<T = any>(): T;
   export function useRoute<T = any>(): T;
   export function useFocusEffect(cb: () => void | (() => void)): void;
+  export function useNavigationContainerRef<T = any>(): any;
   export const NavigationContainer: any, DefaultTheme: any, DarkTheme: any;
 }
 declare module '@react-navigation/native-stack' {

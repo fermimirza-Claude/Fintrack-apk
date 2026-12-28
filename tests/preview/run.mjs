@@ -162,6 +162,19 @@ await session({
     tapText('Catat selisih'), async (page) => { await page.waitForTimeout(500); results.push(`adjusted=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE tags = 'penyesuaian'", []).n}`); },
   ],
 });
+// 1e) 1.3.0: dictated text is shown first, saved only after a tap
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'voice',
+  notif: { granted: true, config: null, queue: [], draft: ['tadi aku beli kopi dua puluh lima ribu terus parkir dua ribu sama makan siang tiga puluh lima ribu'] },
+  steps: [
+    async (page) => { await page.waitForTimeout(900); results.push(`voice_not_saved_yet=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE amount = 35000", []).n === 0}`); },
+    shot('48_suara_cek.png'), tapText('Catat 3 transaksi'), shot('49_suara_tercatat.png'),
+    async (page) => { results.push(`voice_saved=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE title IN ('Kopi','Parkir','Makan siang') AND amount IN (25000,2000,35000)", []).n}`); },
+    tapText('Batalkan'), async (page) => { results.push(`voice_undone=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE amount = 35000", []).n === 0}`); },
+    tapLabel('Catat pakai suara'), async (page) => { results.push(`voice_button=${await page.evaluate(() => !!window.__notif.voice)}`); },
+    tapLabel('Pengaturan'), scrollMain(300), shot('50_pengaturan_suara.png'),
+  ],
+});
 for (const t of ['notif_captures', 'notif_sources', 'transactions']) db.exec(`DELETE FROM ${t}`);
 db.exec("DELETE FROM accounts WHERE id <> 'acc_cash'");
 db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key IN ('quick_panel_enabled','evening_summary_enabled','hidden_favorites') OR key = 'last_account_id'");

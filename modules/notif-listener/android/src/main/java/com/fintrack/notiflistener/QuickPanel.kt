@@ -24,11 +24,11 @@ object QuickPanel {
   const val ACTION_ADD = "com.fintrack.notiflistener.QUICK_ADD"
   const val ACTION_UNDO = "com.fintrack.notiflistener.QUICK_UNDO"
   private const val CHANNEL = "quick_panel"
-  const val HINT = "Ketuk Catat, lalu tulis: kopi 25rb"
+  const val HINT = "Bicara atau tulis: kopi 25 ribu, parkir 2 ribu"
 
-  private val AMOUNT = Regex("""\d{3,}|\d[\d.,]*\s*(?:rb|ribu|rebu|k|jt|juta)\b""", RegexOption.IGNORE_CASE)
+  private val AMOUNT = Regex("""\d{3,}|\d[\d.,]*\s*(?:rb|ribu|rebu|k|jt|juta)\b|\b(?:ribu|rebu|juta|seratus|ratus|seribu|sejuta|gopek|seceng|goceng|ceban|noban|goban)\b""", RegexOption.IGNORE_CASE)
   private val WORD = Regex("""[a-z]{2}""", RegexOption.IGNORE_CASE)
-  private val UNIT = Regex("""(?:rp|rb|ribu|rebu|jt|juta)\b""", RegexOption.IGNORE_CASE)
+  private val UNIT = Regex("""\b(?:rp|rb|ribu|rebu|k|jt|juta|se(?:puluh|belas|ratus|ribu|juta)|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|puluh|belas|ratus|setengah|gopek|seceng|goceng|ceban|noban|goban)\b""", RegexOption.IGNORE_CASE)
 
   /** Rough check so that an obvious mistake is reported right away; the app does the real reading. */
   fun problem(text: String): String? = when {
@@ -51,7 +51,8 @@ object QuickPanel {
       .setStyle(Notification.BigTextStyle().bigText(status))
       .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
       .setContentIntent(openApp(c))
-      .addAction(Notification.Action.Builder(icon, "Catat", add)
+      .addAction(Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_fintrack_mic), "Bicara", VoiceActivity.pending(c)).build())
+      .addAction(Notification.Action.Builder(icon, "Tulis", add)
         .addRemoteInput(RemoteInput.Builder(KEY_TEXT).setLabel("kopi 25rb, parkir 2rb").build()).build())
     if (undoId != null) {
       val undo = PendingIntent.getBroadcast(c, 2, Intent(ACTION_UNDO).setClass(c, QuickReceiver::class.java).putExtra(EXTRA_ID, undoId),

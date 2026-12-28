@@ -23,6 +23,9 @@ interface Ctx {
   /** Increments whenever data changes; screens reload when it changes. */
   dataVersion: number;
   notifyDataChanged: () => void;
+  /** Dictated text waiting to be shown for confirmation. */
+  voiceDraft: string | null;
+  setVoiceDraft: (text: string | null) => void;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -42,6 +45,7 @@ export function AppProvider({ repo, initialSettings, children }: { repo: Repo; i
   const scheme = useColorScheme();
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
   const [dataVersion, setDataVersion] = useState(0);
+  const [voiceDraft, setVoiceDraft] = useState<string | null>(null);
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const map: Record<string, string> = {};
@@ -62,8 +66,8 @@ export function AppProvider({ repo, initialSettings, children }: { repo: Repo; i
   }, [settings.theme, scheme]);
 
   const value = useMemo(
-    () => ({ repo, colors, settings, updateSettings, dataVersion, notifyDataChanged }),
-    [repo, colors, settings, updateSettings, dataVersion, notifyDataChanged],
+    () => ({ repo, colors, settings, updateSettings, dataVersion, notifyDataChanged, voiceDraft, setVoiceDraft }),
+    [repo, colors, settings, updateSettings, dataVersion, notifyDataChanged, voiceDraft],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

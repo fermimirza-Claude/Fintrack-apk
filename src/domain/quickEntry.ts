@@ -1,5 +1,6 @@
 /** Reads short typed notes such as "kopi 25rb" or "bensin 100rb bca, parkir 2rb". Pure logic. */
 import { addDays, daysInMonth, isValidDate, parseYMD, startOfMonth, toYMD } from './dates';
+import { cleanSpokenTitle, splitByAmounts, wordsToNumbers } from './spoken';
 import type { Account, TxType } from './types';
 
 export interface QuickItem {
@@ -80,10 +81,10 @@ function takeAfter(words: string[], keyword: RegExp, accounts: Account[]): Accou
   return null;
 }
 
-function takeDate(text: string, today: string): { date: string | null; text: string } {
+function takeDate(text: string, today: string): { date: string | null; text: string; said?: boolean } {
   const drop = (m: RegExpExecArray) => `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
   let m = /\b(kemarin lusa|lusa kemarin|kemarin|kemaren|hari ini|tadi(?: pagi| siang| sore| malam)?|barusan)\b/i.exec(text);
-  if (m) return { date: addDays(today, /lusa/i.test(m[1]) ? -2 : /^kemar/i.test(m[1]) ? -1 : 0), text: drop(m) };
+  if (m) return { date: addDays(today, /lusa/i.test(m[1]) ? -2 : /^kemar/i.test(m[1]) ? -1 : 0), text: drop(m), said: true };
   m = /\b(?:tgl|tanggal)\s+(\d{1,2})(?:\s+(jan|feb|mar|apr|mei|jun|jul|agu|sep|okt|nov|des)[a-z]*)?\b/i.exec(text);
   if (!m) return { date: today, text };
   const { y, m: month } = parseYMD(today);
@@ -94,10 +95,10 @@ function takeDate(text: string, today: string): { date: string | null; text: str
     if (named) date = toYMD(y - 1, named, Number(m[1]));
     else { const p = parseYMD(addDays(startOfMonth(today), -1)); date = toYMD(p.y, p.m, Math.min(Number(m[1]), daysInMonth(p.y, p.m))); }
   }
-  return { date: isValidDate(date) ? date : null, text: drop(m) };
+  return { date: isValidDate(date) ? date : null, text: drop(m), said: true };
 }
 
-function parseItem(raw: string, accounts: Account[], today: string): QuickItem | string {
+function parseItem(raw: string, accounts: Account[], today: string, carried: string | null = null): (QuickItem & { said?: boolean }) | string {
   const label = `“${raw.trim()}”`;
   const d = takeDate(raw.replace(/\s+/g, ' ').trim(), today);
   if (!d.date) return `Tanggal di ${label} tidak valid.`;
@@ -106,9 +107,11 @@ function parseItem(raw: string, accounts: Account[], today: string): QuickItem |
   if (found.length > 1) return `Ada lebih dari satu nominal di ${label}. Pisahkan dengan koma.`;
   const [{ start, end, value }] = found;
   if (value > 999_999_999_999) return `Nominal di ${label} terlalu besar.`;
+  const left = /^\s*(?:terus|trus|lalu|kemudian|habis itu|abis itu)\s+(\S.*)$/i.exec(d.text.slice(end));
+  if (left) return `Nominal untuk “${left[1].trim()}” belum disebut.`;
   const rest = `${d.text.slice(0, start)} ${d.text.slice(end)}`.replace(/\s+/g, ' ').replace(/^[\s\-:=]+|[\s\-:=]+$/g, '');
   let words = rest.split(' ').filter(Boolean);
-  const item = { amount: value, date: d.date };
+  const item = { amount: value, date: d.said ? d.date : carried ?? d.date, said: d.said };
 
   const topup = /^(?:top\s?-?up|isi saldo)\b/i.exec(rest);
   if (topup) {
@@ -133,20 +136,54 @@ function parseItem(raw: string, accounts: Account[], today: string): QuickItem |
     const hit = accountAt(words.slice(1), accounts, true); // never the whole text: "dompet 150rb" is a purchase
     if (hit) { account = hit.account; words = words.slice(0, -hit.used); }
   }
-  const type: TxType = INCOME.test(words.join(' ')) ? 'income' : 'expense';
-  const title = words.join(' ').replace(/^(?:catat|beli|bayar|buat|keluar|pengeluaran)\s+/i, '').replace(/^[\s.,\-:=]+|[\s.,\-:=]+$/g, '');
+  const spoken = cleanSpokenTitle(words.join(' '));
+  const type: TxType = INCOME.test(spoken) ? 'income' : 'expense';
+  const title = spoken.replace(/^[\s.,\-:=]+|[\s.,\-:=]+$/g, '');
   if (!/[a-z]{2}/i.test(title)) return `Tambahkan keterangan untuk ${label}. Contoh: kopi 25rb`;
   return { ...item, type, title: (title[0].toUpperCase() + title.slice(1)).slice(0, 80), account, toAccount: null };
 }
 
+/** How much of the text after an amount still describes that purchase: "pakai BCA", "BCA", "di warteg". */
+function ownedLength(gap: string, accounts: Account[]): number {
+  const words = gap.trim().split(/\s+/).filter(Boolean);
+  const first = /^(pakai|pake|via|dari|lewat)$/i.test(words[0] ?? '') ? 1 : 0;
+  const hit = accountAt(words.slice(first), accounts, false);
+  let used = hit ? first + hit.used : /^di$/i.test(words[0] ?? '') ? 2 : 0;
+  if (used >= words.length) used = 0; // nothing would be left to name the next purchase
+  if (!used) return 0;
+  const m = new RegExp(`^\\s*(?:\\S+\\s+){${used}}`).exec(gap);
+  return m ? m[0].length : 0;
+}
+
+/** "semua pakai gopay" said once for the whole list. */
+function takeForAll(text: string, accounts: Account[]): { text: string; account: Account | null } {
+  const m = /[\s,.]*\b(?:itu\s+)?semua(?:nya)?\s+(?:pakai|pake|via|dari|lewat)\s+([^,.;\n]+?)[\s.]*$/i.exec(text);
+  const account = m ? matchAccount(m[1], accounts) : null;
+  return m && account ? { text: text.slice(0, m.index), account } : { text, account: null };
+}
+
 export function parseQuick(text: string, accounts: Account[], today: string): QuickResult {
-  // A comma followed by a digit belongs to the number: "1,5jt".
-  const parts = text.split(/\n+|;|,(?!\d)|\s\+\s/).filter((p) => p.trim());
+  const all = takeForAll(wordsToNumbers(text).replace(/\brp\.\s*/gi, 'rp '), accounts);
   const items: QuickItem[] = [];
-  for (const p of parts) {
-    const r = parseItem(p, accounts, today);
-    if (typeof r === 'string') return { items: null, error: r };
-    items.push(r);
+  for (const line of all.text.split(/\n+/)) {
+    // A comma followed by a digit belongs to the number ("1,5jt"); a full stop followed by a space ends a dictated sentence.
+    const parts = line.split(/;|,(?!\d)|[.!]\s+|\s\+\s/).filter((p) => /[a-z0-9]/i.test(p));
+    let carried: string | null = null; // "kemarin kopi 25rb, parkir 2rb": both were yesterday
+    for (const part of parts) {
+      for (const piece of splitByAmounts(part, findAmounts(part), (gap) => ownedLength(gap, accounts))) {
+        const r = parseItem(piece, accounts, today, carried);
+        if (typeof r === 'string') return { items: null, error: r };
+        const { said, ...item } = r;
+        if (said) carried = item.date;
+        if (/^(?:jadi\s+)?(?:total(?:nya)?|semua(?:nya)?|jumlah(?:nya)?)(?:\s+jadi)?$/i.test(item.title)) {
+          // A spoken total is a check, not a purchase.
+          const sum = items.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
+          if (items.length && sum === item.amount) continue;
+          if (items.length) return { items: null, error: `Totalnya tidak cocok: yang disebut ${item.amount.toLocaleString('id-ID')}, jumlahnya ${sum.toLocaleString('id-ID')}.` };
+        }
+        items.push(all.account && !item.account && item.type !== 'transfer' ? { ...item, account: all.account } : item);
+      }
+    }
   }
   return { items, error: null };
 }

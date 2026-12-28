@@ -41,7 +41,7 @@ export const requireOptionalNativeModule = (name: string) => {
     isAccessGranted: async () => st.granted, openAccessSettings: async () => { st.opened = true; }, openAppInfo: async () => undefined,
     setConfig: async (enabled: boolean, packages: string[]) => { st.config = { enabled, packages }; },
     getPending: async () => [...st.queue], removePending: async (ids: string[]) => { st.queue = st.queue.filter((x: any) => !ids.includes(x.id)); },
-    clearPending: async () => { st.queue = []; }, setQuickPanel: async (v: boolean) => { st.panel = v; }, setEveningSummary: async (v: boolean) => { st.summary = v; }, setSnapshot: async (...a: any[]) => { st.snapshot = a; },
+    clearPending: async () => { st.queue = []; }, startVoice: async () => { st.voice = true; }, takeVoiceDraft: async () => { const d = st.draft ?? []; st.draft = []; return d; }, pinVoiceWidget: async () => false, setQuickPanel: async (v: boolean) => { st.panel = v; }, setEveningSummary: async (v: boolean) => { st.summary = v; }, setSnapshot: async (...a: any[]) => { st.snapshot = a; },
     listApps: async () => [{ packageName: 'x.bca', label: 'BCA mobile' }, { packageName: 'x.gopay', label: 'GoPay' }, { packageName: 'x.kamera', label: 'Kamera' }],
   };
 };

@@ -1,6 +1,7 @@
 package com.fintrack.notiflistener
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -44,6 +45,16 @@ object NotifStore {
   }
   fun setSnapshot(c: Context, s: EveningSummary.Snapshot) {
     prefs(c).edit().putString("day", s.date).putLong("day_spent", s.spent).putInt("day_count", s.count).putInt("day_review", s.review).apply()
+  }
+
+  /** What the speech service heard, best guess first, until the app has shown it. */
+  fun setVoiceDraft(c: Context, heard: List<String>) {
+    prefs(c).edit().putString("voice_draft", JSONArray(heard).toString()).commit() // the app may read it right away
+  }
+  fun takeVoiceDraft(c: Context): List<String> {
+    val raw = prefs(c).getString("voice_draft", null) ?: return emptyList()
+    prefs(c).edit().remove("voice_draft").apply()
+    return try { JSONArray(raw).let { a -> List(a.length()) { a.getString(it) } } } catch (_: Exception) { emptyList() }
   }
 
   // noBackupFilesDir: the raw queue is never uploaded by Android's cloud backup.

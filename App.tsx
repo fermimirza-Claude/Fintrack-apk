@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme, DarkTheme, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { AppProvider, readSettings, useApp, type AppSettings } from './src/state
 import { syncReminders } from './src/services/notifications';
 import { uuid } from './src/services/platform';
 import { processPending, syncCaptureConfig } from './src/services/notifCapture';
+import { bestHeard } from './src/services/quickEntry';
 import { syncPanel, updateSnapshot } from './src/services/panel';
 import NotifListener from './modules/notif-listener';
 import { light } from './src/ui/theme';
@@ -73,7 +74,8 @@ function Tabs() {
 }
 
 function Root() {
-  const { colors: c, repo, settings, dataVersion, notifyDataChanged } = useApp();
+  const { colors: c, repo, settings, dataVersion, notifyDataChanged, setVoiceDraft } = useApp();
+  const navRef = useNavigationContainerRef<RootStackParamList>();
   const [locked, setLocked] = useState(settings.lockEnabled);
   const bgAt = useRef<number | null>(null);
 
@@ -88,7 +90,18 @@ function Root() {
       console.warn('importNotifications failed', e);
     }
   }, [repo, notifyDataChanged]);
-  useEffect(() => { importNotifications(); }, [importNotifications]);
+  // Text from the microphone button is shown on the dashboard, never recorded unseen.
+  const showVoiceDraft = useCallback(async () => {
+    try {
+      const heard = (await NotifListener?.takeVoiceDraft()) ?? [];
+      if (!heard.length) return;
+      setVoiceDraft(await bestHeard(repo, heard));
+      if (navRef.isReady()) navRef.navigate('Tabs', { screen: 'Dashboard' });
+    } catch (e) {
+      console.warn('showVoiceDraft failed', e);
+    }
+  }, [repo, navRef, setVoiceDraft]);
+  useEffect(() => { showVoiceDraft(); importNotifications(); }, [showVoiceDraft, importNotifications]);
   // Numbers for the evening summary, which is shown while the app is closed.
   useEffect(() => { updateSnapshot(repo, NotifListener, settings.lockEnabled).catch(() => undefined); }, [repo, dataVersion, settings.lockEnabled]);
 
@@ -98,6 +111,7 @@ function Root() {
       if (s === 'active') {
         if (settings.lockEnabled && bgAt.current && Date.now() - bgAt.current > RELOCK_AFTER_MS) setLocked(true);
         bgAt.current = null;
+        await showVoiceDraft();
         // A new day may have started while the app was in the background.
         const created = await repo.materializeDue().catch(() => 0);
         if (created > 0) { notifyDataChanged(); syncReminders(repo); }
@@ -105,7 +119,7 @@ function Root() {
       }
     });
     return () => sub.remove();
-  }, [settings.lockEnabled, repo, notifyDataChanged, importNotifications]);
+  }, [settings.lockEnabled, repo, notifyDataChanged, importNotifications, showVoiceDraft]);
 
   const navTheme = c.mode === 'dark'
     ? { ...DarkTheme, colors: { ...DarkTheme.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.accent } }
@@ -113,7 +127,7 @@ function Root() {
 
   return (
     <View style={{ flex: 1 }}>
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer ref={navRef} theme={navTheme}>
       <StatusBar style={c.mode === 'dark' ? 'light' : 'dark'} />
       <Stack.Navigator screenOptions={{
         headerStyle: { backgroundColor: c.bg }, headerShadowVisible: false, headerTintColor: c.text,

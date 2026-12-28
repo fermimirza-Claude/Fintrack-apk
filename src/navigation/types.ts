@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { TxType } from '../domain/types';
 
 export type RootStackParamList = {
-  Tabs: undefined;
+  Tabs: { screen: keyof TabParamList; params?: any } | undefined;
   TxForm: { id?: string; type?: TxType; duplicateOf?: string; captureId?: string } | undefined;
   TxFiltered: { title: string; categoryIds?: string[]; from?: string; to?: string; accountId?: string; type?: TxType };
   Accounts: undefined;

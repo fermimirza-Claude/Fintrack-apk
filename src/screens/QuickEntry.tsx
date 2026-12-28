@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { useApp, useData } from '../state/AppContext';
-import { Button, Card, Input, Row, Txt } from '../ui/components';
+import NotifListener from '../../modules/notif-listener';
+import { Button, Card, IconButton, Input, Row, Txt } from '../ui/components';
 import type { Favorite } from '../db/repo';
 import { formatRupiah, shortAmount } from '../domain/money';
 import { relativeDayLabel, todayJakarta } from '../domain/dates';
@@ -12,12 +13,20 @@ const EMPTY: QuickPlan = { items: [], error: null };
 
 /** "kopi 25rb" -> preview -> saved. The preview is always shown, so nothing is recorded unseen. */
 export function QuickEntry() {
-  const { repo, colors: c, dataVersion, notifyDataChanged, settings } = useApp();
+  const { repo, colors: c, dataVersion, notifyDataChanged, settings, voiceDraft, setVoiceDraft } = useApp();
   const [text, setText] = useState('');
   const [plan, setPlan] = useState<QuickPlan>(EMPTY);
   const [planned, setPlanned] = useState('');
   const [saved, setSaved] = useState<{ ids: string[]; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [spoken, setSpoken] = useState(false);
+
+  useEffect(() => {
+    if (voiceDraft === null) return;
+    setText(voiceDraft); setSaved(null); setSpoken(true);
+    setVoiceDraft(null);
+  }, [voiceDraft, setVoiceDraft]);
+  const listen = () => { NotifListener?.startVoice().catch((e: any) => Alert.alert('Suara tidak tersedia', e?.message ?? String(e))); };
   const favorites = useData((r) => r.favorites()).data ?? [];
 
   useEffect(() => {
@@ -34,7 +43,7 @@ export function QuickEntry() {
     try {
       const ids = await saveQuick(repo, plan.items);
       setSaved({ ids, label: plan.items.map((i) => `${i.input.title} ${formatRupiah(i.input.amount)}`).join(', ') });
-      setText(''); setPlan(EMPTY); setPlanned('');
+      setText(''); setPlan(EMPTY); setPlanned(''); setSpoken(false);
       notifyDataChanged();
     } catch (e: any) { Alert.alert('Gagal mencatat', e?.message ?? String(e)); } finally { setBusy(false); }
   };
@@ -60,7 +69,13 @@ export function QuickEntry() {
 
   return (
     <Card>
-      <Input value={text} onChangeText={(t) => { setText(t); if (t) setSaved(null); }} placeholder="Catat cepat: kopi 25rb, parkir 2rb" accessibilityLabel="Catat cepat" multiline maxLength={400} />
+      {spoken && text ? <Txt v="small" style={{ marginBottom: 6 }}>Yang terdengar. Cek angkanya, lalu ketuk Catat.</Txt> : null}
+      <Row>
+        <View style={{ flex: 1 }}>
+          <Input value={text} onChangeText={(t) => { setText(t); if (t) setSaved(null); else setSpoken(false); }} placeholder="Catat cepat: kopi 25rb, parkir 2rb" accessibilityLabel="Catat cepat" multiline maxLength={400} />
+        </View>
+        {NotifListener ? <IconButton icon="mic" label={spoken && text ? 'Ulangi dengan suara' : 'Catat pakai suara'} onPress={listen} color="#FFFFFF" bg={c.accent} /> : null}
+      </Row>
       {text.trim() && fresh ? (
         <View style={{ marginTop: space.md }}>
           {plan.error ? <Txt v="small">{plan.error}</Txt> : null}
@@ -74,6 +89,7 @@ export function QuickEntry() {
               {i.similar ? <Txt v="small" color={c.warning}>Mungkin sudah tercatat: {i.similar}</Txt> : null}
             </View>
           ))}
+          {plan.items.length > 1 && plan.items.every((i) => i.input.type === 'expense') ? <Row style={{ justifyContent: 'space-between', marginBottom: space.sm }}><Txt v="small">Total</Txt><Txt v="smallStrong">{formatRupiah(plan.items.reduce((s, i) => s + i.input.amount, 0))}</Txt></Row> : null}
           {plan.items.length ? <Button title={plan.items.length > 1 ? `Catat ${plan.items.length} transaksi` : 'Catat'} icon="checkmark" loading={busy} onPress={save} /> : null}
         </View>
       ) : null}

@@ -18,6 +18,21 @@
         <action android:name="android.service.notification.NotificationListenerService" />
       </intent-filter>
     </service>
+    <activity
+      android:name="com.fintrack.notiflistener.VoiceActivity"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar"
+      android:exported="false"
+      android:taskAffinity=""
+      android:excludeFromRecents="true" />
+    <receiver
+      android:name="com.fintrack.notiflistener.VoiceWidget"
+      android:label="@string/fintrack_voice_label"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/fintrack_voice_widget_info" />
+    </receiver>
     <receiver android:name="com.fintrack.notiflistener.QuickReceiver" android:exported="false" />
     <receiver android:name="com.fintrack.notiflistener.SystemReceiver" android:exported="false">
       <intent-filter>

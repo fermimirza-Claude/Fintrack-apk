@@ -85,6 +85,12 @@ Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (p
 ### Catat cepat
 Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
 
+### Catat pakai suara (1.3.0)
+- Tiga pintu: tombol **Bicara** di panel notifikasi, **widget mikrofon** di layar utama, dan tombol mikrofon di Dashboard.
+- Satu kalimat boleh berisi beberapa belanja: "kopi dua puluh lima ribu terus parkir dua ribu sama makan siang tiga puluh lima ribu" menjadi tiga catatan.
+- Hasil dikte ditampilkan dulu. Tidak ada yang tersimpan sebelum tombol **Catat** ditekan, dan masih bisa dibatalkan.
+- Suara diubah menjadi teks oleh layanan suara HP (biasanya Google). FinTrack hanya menerima teksnya dan tidak meminta izin mikrofon. Layanan itu bisa membutuhkan internet.
+
 ### Bantu mencatat (1.2.0)
 - **Catat dari panel notifikasi** (Pengaturan → Bantu mencatat): notifikasi tetap dengan kolom balasan. Tulis "kopi 25rb", kirim; catatan masuk dengan jam saat ditulis ketika FinTrack dibuka. Ada tombol Batalkan.
 - **Favorit**: pembelian yang Anda catat sendiri minimal dua kali dalam 90 hari muncul sebagai tombol di Dashboard. Tekan lama untuk menyembunyikan.
@@ -136,7 +142,7 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 npm test            # 43 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil v1.2.0: **43/43 lulus**, mencakup skenario brief:
+Hasil v1.3.0: **47/47 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

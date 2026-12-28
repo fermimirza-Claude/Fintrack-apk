@@ -63,6 +63,15 @@ export async function planQuick(repo: Repo, text: string, at?: number): Promise<
   return { items, error: null };
 }
 
+/** Speech services return several guesses; the first one that can be read wins, else the best guess is shown to fix. */
+export async function bestHeard(repo: Repo, heard: string[]): Promise<string> {
+  for (const h of heard) {
+    const p = await planQuick(repo, h);
+    if (p.items.length && !p.error) return h;
+  }
+  return heard[0] ?? '';
+}
+
 /** All or nothing: when one fails, the ones before it are taken back. Returns the ids for "Batalkan". */
 export async function saveQuick(repo: Repo, items: QuickPlanItem[]): Promise<string[]> {
   const ids: string[] = [];

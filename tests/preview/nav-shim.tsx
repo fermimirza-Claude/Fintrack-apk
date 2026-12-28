@@ -28,6 +28,7 @@ export function NavigationContainer({ children, theme }: any) {
   (window as any).__navTheme = theme;
   return <>{children}</>;
 }
+export function useNavigationContainerRef() { return useState({ isReady: () => false, navigate: () => undefined })[0]; }
 export const DefaultTheme = { colors: {} };
 export const DarkTheme = { colors: {} };
 
