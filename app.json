@@ -47,7 +47,8 @@
         "expo-image-picker",
         {
           "photosPermission": "FinTrack membutuhkan akses foto untuk melampirkan struk.",
-          "cameraPermission": "FinTrack membutuhkan kamera untuk memotret struk."
+          "cameraPermission": "FinTrack membutuhkan kamera untuk memotret struk.",
+          "microphonePermission": false
         }
       ],
       "@react-native-community/datetimepicker"
