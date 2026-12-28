@@ -166,6 +166,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS idx_goal_entries ON goal_entries(goal_id, date);
   `,
+  // v5 — what a transfer was for. NULL: not asked or not answered yet, '': the user skipped the question.
+  `
+  ALTER TABLE notif_captures ADD COLUMN answer TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -58,7 +58,7 @@ const mapRule = (r: Row): RecurringRule => ({
 const mapCapture = (r: Row): NotifCapture => ({
   id: r.id, packageName: r.package, appLabel: r.app_label, title: r.title, body: r.body, postedAt: Number(r.posted_at),
   kind: r.kind, amount: Number(r.amount), fee: Number(r.fee), merchant: r.merchant ?? null, method: r.method ?? null,
-  status: r.status, reason: r.reason ?? null, template: r.template ?? null, txId: r.tx_id ?? null,
+  status: r.status, reason: r.reason ?? null, template: r.template ?? null, txId: r.tx_id ?? null, answer: r.answer ?? null,
 });
 
 const TX_VIEW_SELECT = `
@@ -893,11 +893,11 @@ export class Repo {
     return rows.map((r) => r.d);
   }
 
-  /** How the latest payment to this merchant is stored now, i.e. including the user's corrections. */
+  /** How the latest payment to this merchant is stored now, i.e. including the user's corrections. Answered transfers are left out: each had its own purpose. */
   async lastForMerchant(merchant: string): Promise<Pick<Transaction, 'type' | 'title' | 'categoryId' | 'toAccountId'> | null> {
     const r = await this.db.first<Row>(
       `SELECT t.* FROM notif_captures c JOIN transactions t ON t.id = c.tx_id
-       WHERE LOWER(c.merchant) = LOWER(?) ORDER BY t.updated_at DESC, c.posted_at DESC LIMIT 1`, [merchant]);
+       WHERE LOWER(c.merchant) = LOWER(?) AND COALESCE(c.answer, '') = '' ORDER BY t.updated_at DESC, c.posted_at DESC LIMIT 1`, [merchant]);
     return r ? mapTx(r) : null;
   }
 
@@ -933,6 +933,44 @@ export class Repo {
        WHERE t.type = 'expense' AND t.is_demo = 0 AND c.is_archived = 0 AND LOWER(t.title) = LOWER(?)
        ORDER BY t.updated_at DESC LIMIT 1`, [title.trim()]);
     return r?.id ?? null;
+  }
+
+  /** The capture an answer belongs to. A bank that posts twice within two minutes is stored once, with the first time. */
+  async captureAt(packageName: string, postedAt: number): Promise<NotifCapture | null> {
+    const r = await this.db.first<Row>(
+      `SELECT * FROM notif_captures WHERE package = ? AND ABS(posted_at - ?) <= 120000 AND (posted_at = ? OR kind = 'transfer_out')
+       ORDER BY ABS(posted_at - ?) LIMIT 1`, [packageName, postedAt, postedAt, postedAt]);
+    return r ? mapCapture(r) : null;
+  }
+
+  async setCaptureAnswer(id: string, answer: string): Promise<void> {
+    await this.db.run('UPDATE notif_captures SET answer = ? WHERE id = ?', [answer, id]);
+  }
+
+  async unansweredTransfers(since: number): Promise<NotifCapture[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT * FROM notif_captures WHERE kind = 'transfer_out' AND status = 'recorded' AND tx_id IS NOT NULL AND answer IS NULL
+         AND package NOT LIKE '@%' AND posted_at >= ? ORDER BY posted_at DESC LIMIT 20`, [since]);
+    return rows.map(mapCapture);
+  }
+
+  async transferAnswers(): Promise<{ merchant: string | null; answer: string }[]> {
+    return this.db.all(`SELECT merchant, answer FROM notif_captures WHERE kind = 'transfer_out' AND COALESCE(answer, '') <> '' ORDER BY posted_at DESC LIMIT 300`);
+  }
+
+  /** Recorded transfers to a named recipient, newest first. */
+  async transferRecipients(): Promise<{ merchant: string; txId: string }[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT c.merchant, c.tx_id FROM notif_captures c JOIN transactions t ON t.id = c.tx_id
+       WHERE c.kind = 'transfer_out' AND c.merchant IS NOT NULL AND c.package NOT LIKE '@%' AND t.type = 'expense' ORDER BY c.posted_at DESC LIMIT 500`);
+    return rows.map((r) => ({ merchant: r.merchant, txId: r.tx_id }));
+  }
+
+  /** Recipients the user turned into a transfer between own accounts. */
+  async ownTransferNames(): Promise<string[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT DISTINCT c.merchant FROM notif_captures c JOIN transactions t ON t.id = c.tx_id WHERE c.merchant IS NOT NULL AND t.type = 'transfer' AND c.package NOT LIKE '@%' LIMIT 30`);
+    return rows.map((r) => r.merchant);
   }
 
   /** Drops old ignored items and clears the stored text of old recorded ones. */

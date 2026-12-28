@@ -20,6 +20,7 @@ import { registerQuickTests } from './quick';
 import { register12Tests } from './helpers';
 import { registerSpokenTests } from './spoken';
 import { register14Tests } from './v14';
+import { registerTransferTests } from './transfers';
 
 // Freeze "now" at 23 Oct 2026 10:00 WIB (03:00 UTC)
 setClock(() => Date.UTC(2026, 9, 23, 3, 0, 0));
@@ -403,13 +404,13 @@ test('Insight: tidak muncul bila data kurang; tidak membagi dengan nol', () => {
   assert.ok(ins2.some((i) => i.text.includes('25% lebih tinggi')));
 });
 
-test('Migrasi v1 → v4: data lama tetap utuh', async () => {
+test('Migrasi v1 → v5: data lama tetap utuh', async () => {
   const db = openNodeDb();
   await db.exec(MIGRATIONS[0] + 'PRAGMA user_version = 1;');
   const repo = new Repo(db);
   await repo.ensureSeed();
   await repo.createTransaction({ type: 'expense', amount: 5000, title: 'Lama', categoryId: 'cat_food', accountId: 'acc_cash', date: D, time: '10:00' });
-  assert.equal(await migrate(db), 4);
+  assert.equal(await migrate(db), 5);
   assert.equal((await repo.listTransactions())[0].title, 'Lama');
   assert.equal((await repo.listNotifSources()).length, 0);
 });
@@ -419,6 +420,7 @@ registerQuickTests(test, fresh);
 register12Tests(test, fresh);
 registerSpokenTests(test);
 register14Tests(test, fresh);
+registerTransferTests(test, fresh);
 
 (async () => {
   let pass = 0;

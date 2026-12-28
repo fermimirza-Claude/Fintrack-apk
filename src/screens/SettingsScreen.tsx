@@ -123,7 +123,7 @@ export default function SettingsScreen() {
       </Card>
 
       <InfoNote icon="phone-portrait-outline">Semua data FinTrack disimpan secara lokal di perangkat ini (SQLite) dan tidak disinkronkan ke server atau perangkat lain. Gunakan Backup untuk memindahkan data atau mengamankannya.</InfoNote>
-      <Txt v="tiny" center>FinTrack 1.4.0</Txt>
+      <Txt v="tiny" center>FinTrack 1.5.0</Txt>
 
       <SelectSheet visible={dayOpen} onClose={() => setDayOpen(false)} title="Bulan dimulai tanggal" value={String(settings.monthStartDay)}
         options={Array.from({ length: MAX_START_DAY }, (_, i) => ({ value: String(i + 1), label: `Tanggal ${i + 1}`, subtitle: i === 0 ? 'Seperti kalender biasa' : i + 1 === 25 ? 'Contoh: Oktober = 25 Sep – 24 Okt' : undefined }))}

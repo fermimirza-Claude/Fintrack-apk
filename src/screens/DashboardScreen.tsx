@@ -14,6 +14,7 @@ import { Donut, IncomeExpenseBars, Sparkline } from '../ui/charts';
 import { formatRupiah, formatPercent, shortAmount } from '../domain/money';
 import { formatDate } from '../domain/dates';
 import { QuickEntry } from './QuickEntry';
+import { AskTransferCard } from './AskTransferCard';
 import { SafeCard } from './SafeCard';
 import { loadGoals } from '../services/safe';
 import { backupNotice, snoozeBackup } from '../services/autoBackup';
@@ -76,6 +77,8 @@ export default function DashboardScreen() {
                   </Row>
                 </Card>
               ) : null}
+
+              <AskTransferCard />
 
               {x?.backup ? (
                 <Card>

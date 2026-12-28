@@ -46,7 +46,7 @@ object QuickPanel {
       EveningSummary.today(now - DAY) -> a.next
       else -> -1L
     }
-    return if (amount < 0 || NotifStore.pending(c).isNotEmpty()) HINT else "Aman belanja hari ini Rp${EveningSummary.rupiah(amount)}. $HINT"
+    return if (amount < 0 || NotifStore.waiting(c) > 0) HINT else "Aman belanja hari ini Rp${EveningSummary.rupiah(amount)}. $HINT"
   }
 
   private const val DAY = 86_400_000L

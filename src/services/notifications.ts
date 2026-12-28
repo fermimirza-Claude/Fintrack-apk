@@ -25,6 +25,10 @@ async function ensureChannel() {
   }
 }
 
+export async function hasNotificationPermission(): Promise<boolean> {
+  return (await Notifications.getPermissionsAsync()).granted;
+}
+
 export async function requestNotificationPermission(): Promise<boolean> {
   await ensureChannel();
   const cur = await Notifications.getPermissionsAsync();

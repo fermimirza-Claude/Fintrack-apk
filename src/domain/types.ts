@@ -212,4 +212,6 @@ export interface NotifCapture {
   /** Set only when the wording itself was unclear, so the user's decision can be reused. */
   template: string | null;
   txId: string | null;
+  /** What the user said a transfer was for. */
+  answer?: string | null;
 }

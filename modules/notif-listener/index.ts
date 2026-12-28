@@ -32,6 +32,10 @@ export interface NotifListenerNative {
   pinVoiceWidget(): Promise<boolean>;
   /** Safe amount for `date` and the day after, shown in the panel. Negative: not shown. */
   setAllowance(date: string, today: number, next: number): Promise<void>;
+  /** Whether the service may ask what a transfer was for. `contacts`: JSON list of {name,label,ask,quick}. */
+  setAsk(enabled: boolean, hideAmounts: boolean, contacts: string): Promise<void>;
+  /** Removes open questions from the notification panel. */
+  clearAsks(): Promise<void>;
   /** Printed text of a photo, line by line with its position. Runs on the phone. */
   readReceipt(uri: string): Promise<{ text: string; left: number; top: number; right: number; bottom: number }[]>;
   setEveningSummary(enabled: boolean): Promise<void>;

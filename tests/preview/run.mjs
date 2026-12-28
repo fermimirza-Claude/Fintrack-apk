@@ -204,7 +204,22 @@ await session({
     async () => { results.push(`receipt=${one("SELECT title || amount || date AS n FROM transactions WHERE receipt_uri IS NOT NULL")?.n}`); }, shot('75_dashboard.png'),
   ],
 });
-db.exec("DELETE FROM goals; DELETE FROM app_settings WHERE key IN ('month_start_day','monthly_spending_limit','auto_backup_dir','auto_backup_date'); UPDATE accounts SET opening_balance = 0");
+// 1g) 1.5.0: "untuk apa?" after a transfer, and the contact "Istri"
+db.exec("DELETE FROM notif_captures; DELETE FROM transactions; DELETE FROM app_settings WHERE key = 'transfer_contacts'");
+const tf = (id, rp, min) => ({ id, packageName: 'x.bca', title: 'Transfer Berhasil', text: `Transfer Rp${rp} ke SITI AMINAH berhasil`, postedAt: at(min) });
+dbCall('run', "INSERT OR REPLACE INTO notif_sources (package, label, account_id) VALUES ('x.bca', 'BCA mobile', 'acc_cash')", []);
+dbCall('run', "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('notif_capture_enabled', '1')", []);
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'v15',
+  notif: { granted: true, config: null, queue: [tf('t1', '150.000', 0), { id: 'a1', packageName: '@answer', title: `x.bca|${at(0)}`, text: 'sayur', postedAt: at(1) }, tf('t2', '80.000', 20), tf('t3', '45.000', 40)] },
+  steps: [
+    async (page) => { await page.waitForTimeout(800); }, shot('80_tanya.png'), fill('Tujuan transfer', 'popok'), tapText('Simpan'), shot('81_tanya_lagi.png'), tapLabel('Untuk Sayur'),
+    async () => { results.push(`answers=${dbCall('all', "SELECT t.title || t.amount || c.name AS n FROM transactions t JOIN categories c ON c.id = t.category_id ORDER BY t.time", []).map((r) => r.n).join()}`); },
+    tapLabel('Pengaturan'), tapText('Catat otomatis dari notifikasi'), shot('82_layar_otomatis.png'), tapText('SITI AMINAH'), fill('Nama panggilan', 'Istri'), shot('83_istri.png'), tapText('Simpan'), scrollMain(250), shot('84_penerima.png'),
+    async (page) => { results.push(`wife=${one("SELECT group_concat(title || ':' || tags) AS n FROM transactions").n}`, `ask=${JSON.stringify(await page.evaluate(() => window.__notif.ask))}`); },
+  ],
+});
+db.exec("DELETE FROM goals; DELETE FROM app_settings WHERE key IN ('transfer_contacts','month_start_day','monthly_spending_limit','auto_backup_dir','auto_backup_date'); UPDATE accounts SET opening_balance = 0");
 for (const t of ['notif_captures', 'notif_sources', 'transactions']) db.exec(`DELETE FROM ${t}`);
 db.exec("DELETE FROM accounts WHERE id <> 'acc_cash'");
 db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key IN ('quick_panel_enabled','evening_summary_enabled','hidden_favorites') OR key = 'last_account_id'");

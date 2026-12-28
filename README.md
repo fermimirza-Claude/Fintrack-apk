@@ -85,6 +85,11 @@ Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (p
 ### Catat cepat
 Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
 
+### Tanya tujuan transfer (1.5.0)
+- Setelah notifikasi transfer keluar terbaca, muncul notifikasi "Transfer Rp150.000 ke Istri, untuk apa?" dengan kolom jawaban dan dua jawaban tersering. "sayur" menjadi transaksi "Sayur (Istri)" di kategori yang sesuai.
+- Tidak dijawab pun transfernya tetap tercatat. Pertanyaan yang belum dijawab dalam 3 hari terakhir muncul di Dashboard.
+- **Penerima transfer** (Catat otomatis): beri nama panggilan, lihat total bulan ini, atau matikan pertanyaan untuk orang itu. Transfer ke rekening sendiri tidak ditanyakan. Nominal disembunyikan bila PIN aktif.
+
 ### Backup otomatis, aman dibelanjakan, gajian, utang, target, struk (1.4.0)
 - **Backup otomatis** (Pengaturan → Backup): pilih folder sekali; sekali sehari saat FinTrack dibuka, file JSON lengkap ditulis, dibaca ulang untuk dicek, dan 14 hari terakhir disimpan. Folder itu masih di HP, jadi Dashboard mengingatkan untuk mengirim salinan ke luar HP tiap 14 hari. File tidak dikunci sandi.
 - **Aman dibelanjakan hari ini** = (uang di dompet, bank, e-wallet − tagihan kartu − tagihan dan transfer terjadwal sampai akhir periode − yang sudah dan perlu disisihkan untuk target) ÷ sisa hari, dibulatkan ke bawah ke ribuan, dikurangi belanja hari ini. Akun jenis Tabungan dan pemasukan yang belum masuk tidak dihitung. Bisa diberi batas belanja bulanan. Juga tampil di panel notifikasi (tidak bila PIN aktif).
@@ -150,7 +155,7 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 npm test            # 43 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil v1.4.0: **56/56 lulus**, mencakup skenario brief:
+Hasil v1.5.0: **60/60 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

@@ -67,6 +67,12 @@ class NotifListenerModule : Module() {
       QuickPanel.scheduleNewDay(context)
     }
 
+    AsyncFunction("setAsk") { enabled: Boolean, hideAmounts: Boolean, contacts: String ->
+      NotifStore.setAskConfig(context, NotifStore.Ask(enabled, hideAmounts, contacts))
+    }
+
+    AsyncFunction("clearAsks") { AskTransfer.clear(context) }
+
     AsyncFunction("readReceipt") { uri: String, promise: Promise ->
       readReceipt(context, uri, { promise.resolve(it) }, { promise.reject("ERR_RECEIPT", it.message ?: "Struk tidak terbaca", it) })
     }

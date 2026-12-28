@@ -38,7 +38,9 @@ class NotifCaptureService : NotificationListenerService() {
     val text = (x.getCharSequence(Notification.EXTRA_BIG_TEXT)?.takeIf { it.isNotBlank() }
       ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
     if (!NotifFilter.shouldKeep("$title\n$text")) return
-    NotifStore.enqueue(this, sbn.packageName, title.take(200), text.take(1500), sbn.postTime)
+    // Null: this very notification is already queued, so it was asked about as well.
+    if (NotifStore.enqueue(this, sbn.packageName, title.take(200), text.take(1500), sbn.postTime) == null) return
+    AskTransfer.maybeAsk(this, sbn.packageName, title.take(200), text.take(1500), sbn.postTime)
   }
 
   // Never log notification content.

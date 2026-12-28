@@ -54,6 +54,23 @@ object NotifStore {
     prefs(c).edit().putString("safe_day", a.date).putLong("safe_today", a.today).putLong("safe_next", a.next).apply()
   }
 
+  /** Whether to ask what a transfer was for, and what is known about recipients (JSON from the app). */
+  data class Ask(val enabled: Boolean, val hideAmounts: Boolean, val contacts: String)
+  fun askConfig(c: Context): Ask = prefs(c).let { Ask(it.getBoolean("ask_on", false), it.getBoolean("ask_hide", false), it.getString("ask_contacts", "[]") ?: "[]") }
+  fun setAskConfig(c: Context, a: Ask) {
+    prefs(c).edit().putBoolean("ask_on", a.enabled).putBoolean("ask_hide", a.hideAmounts).putString("ask_contacts", a.contacts).apply()
+  }
+  /** False when the same text was asked about moments ago: the bank app only posted it again. */
+  fun firstAsk(c: Context, id: Int, at: Long, within: Long): Boolean {
+    val p = prefs(c)
+    if (p.getInt("ask_last", 0) == id && Math.abs(at - p.getLong("ask_last_at", 0L)) <= within) return false
+    p.edit().putInt("ask_last", id).putLong("ask_last_at", at).apply()
+    return true
+  }
+
+  /** Entries that will become new records; answers only complete one. */
+  fun waiting(c: Context): Int = pending(c).count { it["packageName"] != AskTransfer.SOURCE }
+
   /** What the speech service heard, best guess first, until the app has shown it. */
   fun setVoiceDraft(c: Context, heard: List<String>) {
     prefs(c).edit().putString("voice_draft", JSONArray(heard).toString()).commit() // the app may read it right away

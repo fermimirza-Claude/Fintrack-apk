@@ -89,7 +89,9 @@ function Root() {
       await syncCaptureConfig(repo, NotifListener);
       const r = await processPending(repo, NotifListener);
       await syncPanel(repo, NotifListener);
-      if (r.recorded + r.review > 0) notifyDataChanged();
+      await syncCaptureConfig(repo, NotifListener); // new recipients and answers for the next question
+      await NotifListener?.clearAsks(); // still open ones are asked on the dashboard
+      if (r.recorded + r.review + (r.answered ?? 0) > 0) notifyDataChanged();
     } catch (e) {
       console.warn('importNotifications failed', e);
     }

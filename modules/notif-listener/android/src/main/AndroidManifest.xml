@@ -33,6 +33,7 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/fintrack_voice_widget_info" />
     </receiver>
+    <receiver android:name="com.fintrack.notiflistener.AnswerReceiver" android:exported="false" />
     <receiver android:name="com.fintrack.notiflistener.QuickReceiver" android:exported="false" />
     <receiver android:name="com.fintrack.notiflistener.SystemReceiver" android:exported="false">
       <intent-filter>

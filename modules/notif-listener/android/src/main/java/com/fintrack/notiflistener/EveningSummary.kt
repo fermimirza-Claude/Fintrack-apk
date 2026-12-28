@@ -67,7 +67,7 @@ object EveningSummary {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, "Ringkasan malam", NotificationManager.IMPORTANCE_DEFAULT))
     }
-    val text = text(NotifStore.snapshot(c), today(System.currentTimeMillis()), NotifStore.pending(c).size)
+    val text = text(NotifStore.snapshot(c), today(System.currentTimeMillis()), NotifStore.waiting(c))
     nm.notify(ID, QuickPanel.builder(c, CHANNEL).setSmallIcon(Icon.createWithResource(c, R.drawable.ic_fintrack_quick))
       .setContentTitle("Ringkasan hari ini").setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
       .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(QuickPanel.openApp(c)).build())

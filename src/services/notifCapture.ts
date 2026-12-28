@@ -2,6 +2,7 @@
 import { ValidationError, type Repo } from '../db/repo';
 import { findAmounts } from '../domain/quickEntry';
 import { PANEL_TAG, planQuick, usualAccount } from './quickEntry';
+import { ANSWER_SOURCE, contactFor, describeTransfer, handleAnswer, syncAsk, type AskNative } from './transfers';
 import { formatRupiah } from '../domain/money';
 import type { NewTransactionInput, NotifCapture, PaymentMethod } from '../domain/types';
 import { jakartaDateTime, nowIso, todayJakarta } from '../domain/dates';
@@ -18,7 +19,7 @@ const KEEP_MS = 30 * 86_400_000;
 
 export interface RawNotif { id: string; packageName: string; title: string; text: string; postedAt: number }
 
-export interface NotifNative {
+export interface NotifNative extends Partial<AskNative> {
   setConfig(enabled: boolean, packages: string[]): Promise<void>;
   getPending(): Promise<RawNotif[]>;
   removePending(ids: string[]): Promise<void>;
@@ -30,6 +31,7 @@ export const isCaptureEnabled = async (repo: Repo) => (await repo.getSetting(ENA
 export async function syncCaptureConfig(repo: Repo, native: NotifNative | null): Promise<void> {
   if (!native) return;
   await native.setConfig(await isCaptureEnabled(repo), (await repo.listNotifSources()).map((s) => s.packageName));
+  if (native.setAsk) await syncAsk(repo, native as AskNative, await isCaptureEnabled(repo));
 }
 
 /** Small stable hash (FNV-1a) for the fingerprint; not used for security. */
@@ -43,7 +45,7 @@ const minutes = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.sli
 
 /** Proposed form values for a notification. Also used to prefill the form when the user checks an item. */
 export async function proposeTransaction(
-  repo: Repo, p: Pick<ParsedNotif, 'kind' | 'amount' | 'fee' | 'merchant' | 'method'>, rawText: string, accountId: string | null, postedAt: number,
+  repo: Repo, p: Pick<ParsedNotif, 'kind' | 'amount' | 'fee' | 'merchant' | 'method'> & { answer?: string | null }, rawText: string, accountId: string | null, postedAt: number,
 ): Promise<{ input: Omit<NewTransactionInput, 'accountId'> & { accountId: string | null }; issue: string | null }> {
   const accounts = await repo.listAccounts(false);
   const account = accounts.find((a) => a.id === accountId) ?? null;
@@ -71,10 +73,11 @@ export async function proposeTransaction(
   const title = last?.type === 'expense' && p.kind === 'payment' ? last.title : p.kind === 'topup' ? 'Top up' : p.kind === 'withdrawal' ? 'Tarik tunai'
     : p.merchant ? (p.kind === 'transfer_out' ? `Transfer ke ${p.merchant}`.slice(0, 80) : p.merchant)
       : incoming ? 'Uang masuk' : p.kind === 'transfer_out' ? 'Transfer' : p.method === 'qris' ? 'Pembayaran QRIS' : 'Pembayaran';
+  const person = p.kind === 'transfer_out' ? await describeTransfer(repo, p.merchant, p.answer ?? null) : null;
   const cats = await repo.listCategories(incoming ? 'income' : 'expense');
   const pick = (id: string | null) => (id && cats.some((c) => c.id === id) ? id : null);
   const learned = last?.type === 'expense' ? pick(last.categoryId) : !incoming && p.merchant ? pick(await repo.lastCategoryFor(title)) : null;
-  const categoryId = incoming ? pick('cat_other_inc') : learned ?? pick(guessCategoryId(p.merchant)) ?? pick('cat_other_exp');
+  const categoryId = incoming ? pick('cat_other_inc') : pick(person?.categoryId ?? null) ?? learned ?? pick(guessCategoryId(p.merchant)) ?? pick('cat_other_exp');
   if (!categoryId) issue = issue ?? 'Kategori perlu dipilih';
   const method: PaymentMethod | null = p.method
     ?? (account?.type === 'credit_card' ? 'credit' : account?.type === 'ewallet' ? 'ewallet' : account?.type === 'bank' ? 'debit' : null);
@@ -82,7 +85,7 @@ export async function proposeTransaction(
   const fee = incoming ? 0 : p.fee;
   return {
     issue,
-    input: { ...base, amount: p.amount + fee, type: incoming ? 'income' : 'expense', title, categoryId, paymentMethod: method, note: fee ? `Termasuk biaya ${formatRupiah(fee)}` : '' },
+    input: { ...base, amount: p.amount + fee, type: incoming ? 'income' : 'expense', title: person?.title ?? title, categoryId, paymentMethod: method, tags: person?.tag ? [AUTO_TAG, person.tag] : base.tags, note: fee ? `Termasuk biaya ${formatRupiah(fee)}` : '' },
   };
 }
 
@@ -149,7 +152,7 @@ async function handleOne(repo: Repo, n: RawNotif): Promise<NotifCapture['status'
     const profile = (await repo.getSetting('profile_name')) ?? '';
     reason = prop.issue;
     if (!reason && prop.input.date > todayJakarta()) reason = 'Tanggal notifikasi tidak wajar';
-    if (!reason && p.kind === 'transfer_out' && p.merchant && prop.input.type !== 'transfer' && sameName(p.merchant, profile)) reason = 'Mungkin transfer ke rekening sendiri';
+    if (!reason && p.kind === 'transfer_out' && p.merchant && prop.input.type !== 'transfer' && sameName(p.merchant, profile) && !(await contactFor(repo, p.merchant))) reason = 'Mungkin transfer ke rekening sendiri';
     if (!reason) {
       const sameDay = await repo.listTransactions({ from: prop.input.date, to: prop.input.date });
       const near = sameDay.some((t) => t.type !== 'income' && Math.abs(minutes(t.time) - minutes(prop.input.time)) <= DUPLICATE_MINUTES
@@ -182,7 +185,7 @@ export async function approveCapture(repo: Repo, cap: NotifCapture): Promise<boo
   return true;
 }
 
-export interface CaptureResult { recorded: number; review: number }
+export interface CaptureResult { recorded: number; review: number; answered?: number }
 let running: Promise<CaptureResult> | null = null;
 
 /** Handles everything the service queued. Safe to call often; overlapping calls share one run. */
@@ -192,8 +195,13 @@ export function processPending(repo: Repo, native: NotifNative | null): Promise<
     running = (async () => {
       const out: CaptureResult = { recorded: 0, review: 0 };
       const enabled = await isCaptureEnabled(repo);
-      const queue = (await native.getPending()).filter((n) => enabled || n.packageName === QUICK_SOURCE).sort((a, b) => a.postedAt - b.postedAt);
+      const queue = (await native.getPending()).filter((n) => enabled || n.packageName === QUICK_SOURCE || n.packageName === ANSWER_SOURCE).sort((a, b) => a.postedAt - b.postedAt);
       for (const n of queue) {
+        if (n.packageName === ANSWER_SOURCE) {
+          if (await handleAnswer(repo, n.title, n.text)) out.answered = (out.answered ?? 0) + 1;
+          await native.removePending([n.id]);
+          continue;
+        }
         if (n.packageName === QUICK_SOURCE) {
           const r = await handleQuick(repo, n);
           await native.removePending([n.id]);
