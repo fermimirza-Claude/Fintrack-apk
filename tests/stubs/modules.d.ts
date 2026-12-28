@@ -122,6 +122,7 @@ declare module 'expo-file-system/legacy' {
   export function moveAsync(o: { from: string; to: string }): Promise<void>;
   export function copyAsync(o: { from: string; to: string }): Promise<void>;
   export function makeDirectoryAsync(uri: string, o?: any): Promise<void>;
+  export const StorageAccessFramework: { requestDirectoryPermissionsAsync(uri?: string | null): Promise<{ granted: true; directoryUri: string } | { granted: false }>; createFileAsync(dir: string, name: string, mime: string): Promise<string>; readDirectoryAsync(dir: string): Promise<string[]> };
 }
 declare module 'expo-sharing' {
   export function isAvailableAsync(): Promise<boolean>;

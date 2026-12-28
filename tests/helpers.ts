@@ -85,11 +85,11 @@ export function register12Tests(test: Test, fresh: () => Promise<{ db: any; repo
   test('Ringkasan malam: angka benar, disembunyikan bila memakai PIN', async () => {
     const { repo } = await fresh();
     const calls: any[] = [];
-    const p = { setQuickPanel: async (v: boolean) => { calls.push(['panel', v]); }, setEveningSummary: async (v: boolean) => { calls.push(['summary', v]); }, setSnapshot: async (...a: any[]) => { calls.push(a); } };
+    const p = { setQuickPanel: async (v: boolean) => { calls.push(['panel', v]); }, setEveningSummary: async (v: boolean) => { calls.push(['summary', v]); }, setSnapshot: async (...a: any[]) => { calls.push(a); }, setAllowance: async (...a: any[]) => { calls.push(['aman', ...a]); } };
     await repo.createTransaction({ type: 'expense', amount: 30_000, title: 'A', categoryId: 'cat_food', accountId: 'acc_cash', date: todayJakarta(), time: '08:00' });
     await repo.createTransaction({ type: 'income', amount: 90_000, title: 'B', categoryId: 'cat_salary', accountId: 'acc_cash', date: todayJakarta(), time: '08:00' });
     await updateSnapshot(repo, p, false); await updateSnapshot(repo, p, true);
     await repo.setSetting(PANEL_KEY, '1'); await syncPanel(repo, p);
-    assert.deepEqual(calls, [['2026-10-23', 30_000, 1, 0], ['2026-10-23', -1, 1, 0], ['panel', true], ['summary', false]]);
+    assert.deepEqual(calls, [['2026-10-23', 30_000, 1, 0], ['aman', '2026-10-23', 0, 7000], ['2026-10-23', -1, 1, 0], ['aman', '2026-10-23', -1, -1], ['panel', true], ['summary', false]]);
   });
 }

@@ -47,6 +47,13 @@ object NotifStore {
     prefs(c).edit().putString("day", s.date).putLong("day_spent", s.spent).putInt("day_count", s.count).putInt("day_review", s.review).apply()
   }
 
+  /** Safe amount for `date` and for the day after it; negative means "do not show". */
+  data class Allowance(val date: String, val today: Long, val next: Long)
+  fun allowance(c: Context): Allowance = prefs(c).let { Allowance(it.getString("safe_day", "") ?: "", it.getLong("safe_today", -1L), it.getLong("safe_next", -1L)) }
+  fun setAllowance(c: Context, a: Allowance) {
+    prefs(c).edit().putString("safe_day", a.date).putLong("safe_today", a.today).putLong("safe_next", a.next).apply()
+  }
+
   /** What the speech service heard, best guess first, until the app has shown it. */
   fun setVoiceDraft(c: Context, heard: List<String>) {
     prefs(c).edit().putString("voice_draft", JSONArray(heard).toString()).commit() // the app may read it right away

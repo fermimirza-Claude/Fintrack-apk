@@ -13,9 +13,7 @@ import { buildReportHtml } from '../services/reportPdf';
 import { sharePdfFromHtml, shareTextFile } from '../services/files';
 import { transactionsToCsv } from '../services/csv';
 import { formatPercent, formatRupiah } from '../domain/money';
-import {
-  DAYS_SHORT, addDays, daysInMonth, formatDate, formatMonth, shiftMonth, todayJakarta, toYMD, weekday,
-} from '../domain/dates';
+import { DAYS_SHORT, addDays, daysInMonth, formatDate, formatMonth, shiftMonth, todayJakarta, toYMD, weekday, cycleMonth, monthRange } from '../domain/dates';
 import { PERIOD_LABEL, resolvePeriod, type PeriodPreset } from '../domain/periods';
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from '../domain/types';
 import { radius, space } from '../ui/theme';
@@ -37,7 +35,7 @@ function SummaryView() {
   const nav = useNavigation<any>();
   const { colors: c, repo } = useApp();
   const [preset, setPreset] = useState<PeriodPreset>('this_month');
-  const [custom, setCustom] = useState({ from: todayJakarta().slice(0, 7) + '-01', to: todayJakarta() });
+  const [custom, setCustom] = useState({ from: monthRange(cycleMonth(todayJakarta())).from, to: todayJakarta() });
   const [topType, setTopType] = useState<'expense' | 'income'>('expense');
   const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
   const period = resolvePeriod(preset, custom);

@@ -1,4 +1,4 @@
-import { addDays, diffDays, formatDate, formatMonth, MONTHS_SHORT, parseYMD, shiftMonth, startOfWeek } from './dates';
+import { addDays, cycleMonth, diffDays, getMonthStartDay, monthRange, formatDate, formatMonth, MONTHS_SHORT, parseYMD, shiftMonth, startOfWeek } from './dates';
 import { formatPercent, formatRupiah, percentChange, ratioPercent } from './money';
 
 export type Granularity = 'day' | 'week' | 'month' | 'year';
@@ -18,7 +18,7 @@ export function bucketKey(date: string, g: Granularity): string {
   switch (g) {
     case 'day': return date;
     case 'week': return startOfWeek(date);
-    case 'month': return date.slice(0, 7);
+    case 'month': return cycleMonth(date);
     case 'year': return date.slice(0, 4);
   }
 }
@@ -26,7 +26,7 @@ export function bucketKey(date: string, g: Granularity): string {
 /** Creates empty buckets covering [from, to] so gaps show as zero instead of disappearing. */
 export function makeBuckets(from: string, to: string, g: Granularity): Bucket[] {
   const out: Bucket[] = [];
-  let cur = g === 'week' ? startOfWeek(from) : g === 'month' ? from.slice(0, 7) + '-01' : g === 'year' ? from.slice(0, 4) + '-01-01' : from;
+  let cur = g === 'week' ? startOfWeek(from) : g === 'month' ? monthRange(cycleMonth(from)).from : g === 'year' ? from.slice(0, 4) + '-01-01' : from;
   let guard = 0;
   while (cur <= to && guard++ < 2000) {
     let next: string;
@@ -39,9 +39,10 @@ export function makeBuckets(from: string, to: string, g: Granularity): Bucket[] 
       label = `${d} ${MONTHS_SHORT[m - 1]}`;
       longLabel = `${formatDate(cur)} – ${formatDate(addDays(cur, 6))}`;
     } else if (g === 'month') {
-      next = shiftMonth(cur.slice(0, 7), 1) + '-01';
-      label = MONTHS_SHORT[m - 1];
-      longLabel = formatMonth(cur.slice(0, 7), true);
+      const key = cycleMonth(cur);
+      next = monthRange(shiftMonth(key, 1)).from;
+      label = MONTHS_SHORT[parseInt(key.slice(5, 7), 10) - 1];
+      longLabel = formatMonth(key, true) + (getMonthStartDay() > 1 ? ` (${formatDate(cur)} – ${formatDate(addDays(next, -1))})` : '');
     } else { next = `${y + 1}-01-01`; label = `${y}`; longLabel = `Tahun ${y}`; }
     out.push({ key: bucketKey(cur, g), label, longLabel, from: cur, to: addDays(next, -1), income: 0, expense: 0, net: 0 });
     cur = next;

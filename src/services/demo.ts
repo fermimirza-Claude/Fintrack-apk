@@ -1,5 +1,5 @@
 import type { Repo } from '../db/repo';
-import { addDays, shiftMonth, todayJakarta } from '../domain/dates';
+import { addDays, cycleMonth, shiftMonth, todayJakarta } from '../domain/dates';
 
 /**
  * Fills sample data flagged is_demo = 1 so it can be removed later in one tap
@@ -65,7 +65,7 @@ export async function loadDemoData(repo: Repo): Promise<number> {
       }
       d = addDays(d, 1);
     }
-    const month = today.slice(0, 7);
+    const month = cycleMonth(today);
     const budgets: [string, number][] = [['cat_food', 2_000_000], ['cat_transport', 800_000], ['cat_entertainment', 500_000], ['cat_shopping', 1_000_000]];
     for (const [cat, amt] of budgets) {
       await db.run('INSERT OR IGNORE INTO budgets (id, month, category_id, amount) VALUES (?,?,?,?)', [`demo_${month}_${cat}`, month, cat, amt]);

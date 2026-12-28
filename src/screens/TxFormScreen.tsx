@@ -9,7 +9,11 @@ import {
 import { DateField, TimeField } from '../ui/DateField';
 import { ValidationError } from '../db/repo';
 import { formatAmountTyping, formatRupiah, parseRupiahInput } from '../domain/money';
-import { nowTimeJakarta, todayJakarta } from '../domain/dates';
+import { formatDate, nowTimeJakarta, todayJakarta } from '../domain/dates';
+import { DEBT_ACCOUNT_ID } from '../domain/debt';
+import { guessWordCategoryId } from '../domain/notifParser';
+import { readReceipt } from '../domain/receipt';
+import NotifListener from '../../modules/notif-listener';
 import { captureAccountId, proposeTransaction } from '../services/notifCapture';
 import type { Account, Category, NotifCapture, PaymentMethod, TxType } from '../domain/types';
 import { PAYMENT_METHOD_LABEL } from '../domain/types';
@@ -38,6 +42,8 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
   const [note, setNote] = useState('');
   const [tags, setTags] = useState('');
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [scan, setScan] = useState<{ busy: boolean; note: string | null }>({ busy: false, note: null });
+  const [debtor, setDebtor] = useState<string | null>(null);
   const [linkedTo, setLinkedTo] = useState<string | null>(null);
   const [isRecurring, setIsRecurring] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -59,6 +65,9 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
       if (srcId) {
         const t = await repo.getTransaction(srcId);
         if (!t) { Alert.alert('Transaksi tidak ditemukan'); navigation.goBack(); return; }
+        const who = await repo.debtPersonOf(srcId);
+        const debtAcc = who ? await repo.getAccount(DEBT_ACCOUNT_ID) : null;
+        if (debtAcc) { setDebtor(who); setAccounts([...acc, debtAcc]); }
         setType(t.type); setAmount(formatAmountTyping(String(t.amount))); setTitle(t.title); setCategoryId(t.categoryId);
         setAccountId(t.accountId); setToAccountId(t.toAccountId); setFee(t.fee ? formatAmountTyping(String(t.fee)) : '');
         setMethod(t.paymentMethod); setNote(t.note); setTags(t.tags.join(' '));
@@ -126,7 +135,7 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
       if (editId) await repo.updateTransaction(editId, input);
       else if (captureId) await repo.recordCapture(captureId, input);
       else await repo.createTransaction(input);
-      await repo.setSetting('last_account_id', accountId!);
+      if (accountId !== DEBT_ACCOUNT_ID) await repo.setSetting('last_account_id', accountId!);
       notifyDataChanged();
       navigation.goBack();
     } catch (err: any) {
@@ -148,12 +157,38 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
     ]);
   };
 
+  /** Fills only what is still empty; what the user typed always stays. */
+  const readPhoto = async (uri: string) => {
+    if (editId || captureId || type !== 'expense' || !NotifListener) return;
+    setScan({ busy: true, note: null });
+    try {
+      const r = readReceipt(await NotifListener.readReceipt(uri), todayJakarta());
+      if (r.total) setAmount((v) => v || formatAmountTyping(String(r.total)));
+      if (r.store) {
+        setTitle((v) => v || r.store!);
+        const guess = (await repo.lastCategoryFor(r.store)) ?? guessWordCategoryId(r.store, false);
+        if (guess && categories.some((x) => x.id === guess && !x.isArchived)) setCategoryId((v) => v ?? guess);
+      }
+      if (r.date) setDate((v) => (v === todayJakarta() ? r.date! : v));
+      const got = [r.total ? `total ${formatRupiah(r.total)}` : null, r.store, r.date ? formatDate(r.date) : null].filter(Boolean).join(', ');
+      setScan({ busy: false, note: !got ? 'Struknya tidak terbaca. Isi sendiri, fotonya tetap terlampir.' : r.total ? `Terbaca dari struk: ${got}. Cek dulu sebelum disimpan.` : `Totalnya tidak terbaca, isi sendiri. Yang terbaca: ${got}.` });
+    } catch {
+      setScan({ busy: false, note: 'Struknya tidak terbaca. Isi sendiri, fotonya tetap terlampir.' });
+    }
+  };
+  const takeReceipt = (source: 'camera' | 'library') =>
+    pickReceipt(source).then((u) => { if (u) { setReceipt(u); readPhoto(u); } }).catch((e) => Alert.alert('Gagal', e.message));
   const addReceipt = () =>
-    Alert.alert('Lampirkan struk', undefined, [
+    Alert.alert('Foto struk', undefined, [
       { text: 'Batal', style: 'cancel' },
-      { text: 'Galeri', onPress: () => pickReceipt('library').then((u) => u && setReceipt(u)).catch((e) => Alert.alert('Gagal', e.message)) },
-      { text: 'Kamera', onPress: () => pickReceipt('camera').then((u) => u && setReceipt(u)).catch((e) => Alert.alert('Gagal', e.message)) },
+      { text: 'Galeri', onPress: () => takeReceipt('library') },
+      { text: 'Kamera', onPress: () => takeReceipt('camera') },
     ]);
+  useEffect(() => {
+    if (route.params?.scan && loaded && categories.length) addReceipt();
+    // Once, when the form was opened with the receipt button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories.length > 0]);
 
   if (!loaded) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
 
@@ -171,7 +206,9 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-        <Segmented value={type} onChange={changeType} options={[{ value: 'expense', label: 'Pengeluaran' }, { value: 'income', label: 'Pemasukan' }, { value: 'transfer', label: 'Transfer' }]} />
+        {debtor ? <InfoNote icon="people-outline">Bagian dari catatan utang dengan {debtor}. Mengubah atau menghapusnya ikut mengubah sisa utang.</InfoNote> : <Segmented value={type} onChange={changeType} options={[{ value: 'expense', label: 'Pengeluaran' }, { value: 'income', label: 'Pemasukan' }, { value: 'transfer', label: 'Transfer' }]} />}
+        {scan.busy ? <View style={{ marginTop: space.md }}><InfoNote icon="scan-outline">Membaca struk…</InfoNote></View> : null}
+        {scan.note ? <View style={{ marginTop: space.md }}><InfoNote icon="receipt-outline">{scan.note}</InfoNote></View> : null}
         {isRecurring ? <View style={{ marginTop: space.md }}><InfoNote icon="repeat">Transaksi ini dicatat otomatis dari transaksi berulang.</InfoNote></View> : null}
 
         {capture ? <View style={{ marginTop: space.md }}><InfoNote icon="notifications-outline">{[capture.appLabel, capture.title, capture.body].filter(Boolean).join(' — ')}</InfoNote></View> : null}
@@ -181,7 +218,7 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
           <Row gap={4} style={{ marginTop: 4 }}>
             <Txt v="h2" color={typeColor}>Rp</Txt>
             <TextInput value={amount} onChangeText={(t) => { setAmount(formatAmountTyping(t)); if (errors.amount) setErrors((e) => ({ ...e, amount: '' })); }}
-              keyboardType="number-pad" placeholder="0" placeholderTextColor={c.textFaint} autoFocus={!editId && !captureId} maxLength={19}
+              keyboardType="number-pad" placeholder="0" placeholderTextColor={c.textFaint} autoFocus={!editId && !captureId && !route.params?.scan} maxLength={19}
               accessibilityLabel="Nominal" style={{ fontSize: 38, fontWeight: '700', color: typeColor, minWidth: 80, textAlign: 'center', padding: 0 }} />
           </Row>
           {errors.amount ? <Txt v="small" color={c.expense}>{errors.amount}</Txt> : null}
@@ -199,17 +236,17 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
         ) : null}
 
         <Field label={type === 'transfer' ? 'Dari akun' : 'Akun'} error={errors.account}>
-          <SelectField value={acc?.name} placeholder="Pilih akun" onPress={() => setPicker('account')} icon="wallet-outline" iconColor={acc?.color} invalid={!!errors.account} />
+          <SelectField value={acc?.name} placeholder="Pilih akun" onPress={() => accountId !== DEBT_ACCOUNT_ID && setPicker('account')} icon="wallet-outline" iconColor={acc?.color} invalid={!!errors.account} />
         </Field>
 
         {type === 'transfer' ? (
           <>
             <Field label="Ke akun" error={errors.to}>
-              <SelectField value={toAcc?.name} placeholder="Pilih akun tujuan" onPress={() => setPicker('to')} icon="arrow-forward-circle-outline" iconColor={toAcc?.color} invalid={!!errors.to} />
+              <SelectField value={toAcc?.name} placeholder="Pilih akun tujuan" onPress={() => toAccountId !== DEBT_ACCOUNT_ID && setPicker('to')} icon="arrow-forward-circle-outline" iconColor={toAcc?.color} invalid={!!errors.to} />
             </Field>
-            <Field label="Biaya transfer (opsional)" hint="Dicatat sebagai pengeluaran terpisah dari akun sumber. Transfer sendiri tidak dihitung pemasukan/pengeluaran.">
+            {debtor ? null : <Field label="Biaya transfer (opsional)" hint="Dicatat sebagai pengeluaran terpisah dari akun sumber. Transfer sendiri tidak dihitung pemasukan/pengeluaran.">
               <Input value={fee} onChangeText={(t) => setFee(formatAmountTyping(t))} keyboardType="number-pad" placeholder="Rp0" />
-            </Field>
+            </Field>}
           </>
         ) : null}
 
@@ -258,7 +295,7 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
 
         {editId ? (
           <Row style={{ marginTop: space.md }}>
-            <Button title="Duplikat" icon="copy-outline" variant="secondary" style={{ flex: 1 }} onPress={() => navigation.replace('TxForm', { duplicateOf: editId })} />
+            {debtor ? null : <Button title="Duplikat" icon="copy-outline" variant="secondary" style={{ flex: 1 }} onPress={() => navigation.replace('TxForm', { duplicateOf: editId })} />}
             <Button title="Hapus" icon="trash-outline" variant="secondary" style={{ flex: 1 }} onPress={remove} />
           </Row>
         ) : null}
@@ -271,9 +308,9 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
       <SelectSheet visible={picker === 'category'} onClose={() => setPicker(null)} title="Pilih kategori" value={categoryId}
         options={catOptions} onSelect={(v) => { setCategoryId(v); setErrors((e) => ({ ...e, category: '' })); }} emptyText="Belum ada kategori. Tambahkan di Pengaturan → Kategori." />
       <SelectSheet visible={picker === 'account'} onClose={() => setPicker(null)} title="Pilih akun" value={accountId}
-        options={activeAccounts.map((a) => ({ value: a.id, label: a.name, icon: 'wallet-outline', color: a.color }))} onSelect={(v) => { setAccountId(v); setErrors((e) => ({ ...e, account: '' })); }} />
+        options={activeAccounts.filter((a) => a.id !== DEBT_ACCOUNT_ID).map((a) => ({ value: a.id, label: a.name, icon: 'wallet-outline', color: a.color }))} onSelect={(v) => { setAccountId(v); setErrors((e) => ({ ...e, account: '' })); }} />
       <SelectSheet visible={picker === 'to'} onClose={() => setPicker(null)} title="Akun tujuan" value={toAccountId}
-        options={activeAccounts.filter((a) => a.id !== accountId).map((a) => ({ value: a.id, label: a.name, icon: 'wallet-outline', color: a.color }))}
+        options={activeAccounts.filter((a) => a.id !== accountId && a.id !== DEBT_ACCOUNT_ID).map((a) => ({ value: a.id, label: a.name, icon: 'wallet-outline', color: a.color }))}
         onSelect={(v) => { setToAccountId(v); setErrors((e) => ({ ...e, to: '' })); }} emptyText="Tambahkan akun kedua di Pengaturan → Akun untuk melakukan transfer." />
     </View>
   );

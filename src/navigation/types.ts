@@ -3,13 +3,15 @@ import type { TxType } from '../domain/types';
 
 export type RootStackParamList = {
   Tabs: { screen: keyof TabParamList; params?: any } | undefined;
-  TxForm: { id?: string; type?: TxType; duplicateOf?: string; captureId?: string } | undefined;
+  TxForm: { id?: string; type?: TxType; duplicateOf?: string; captureId?: string; scan?: boolean } | undefined;
   TxFiltered: { title: string; categoryIds?: string[]; from?: string; to?: string; accountId?: string; type?: TxType };
   Accounts: undefined;
   AccountForm: { id?: string } | undefined;
   Categories: undefined;
   CategoryForm: { id?: string; kind: 'income' | 'expense'; parentId?: string | null };
   Recurring: undefined;
+  Debts: undefined;
+  Goals: undefined;
   RecurringForm: { id?: string } | undefined;
   NotifCapture: undefined;
   Backup: undefined;

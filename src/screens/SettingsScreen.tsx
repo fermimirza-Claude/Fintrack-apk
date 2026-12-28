@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp, useData } from '../state/AppContext';
-import { Button, Card, Field, InfoNote, Input, ListItem, Screen, SectionHeader, Segmented, Sheet, SwitchRow, Txt } from '../ui/components';
+import { Button, Card, Field, InfoNote, Input, ListItem, Screen, SectionHeader, Segmented, SelectSheet, Sheet, SwitchRow, Txt } from '../ui/components';
+import { MAX_START_DAY } from '../domain/dates';
 import { loadDemoData } from '../services/demo';
 import { PANEL_KEY, SUMMARY_KEY, syncPanel } from '../services/panel';
 import { requestNotificationPermission, syncReminders } from '../services/notifications';
@@ -16,6 +17,7 @@ export default function SettingsScreen() {
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dayOpen, setDayOpen] = useState(false);
   const info = useData(async (r) => ({ hasDemo: await r.hasDemoData(), count: await r.transactionCount(), accounts: (await r.listAccounts()).length, recurring: (await r.listRecurring()).length, review: await r.captureCount('review'), panel: (await r.getSetting(PANEL_KEY)) === '1', summary: (await r.getSetting(SUMMARY_KEY)) === '1' }));
 
   const pinWidget = async () => {
@@ -80,6 +82,9 @@ export default function SettingsScreen() {
         <ListItem icon="wallet-outline" title="Akun" subtitle={info.data ? `${info.data.accounts} akun · tunai, bank, e-wallet, kartu kredit` : undefined} onPress={() => nav.navigate('Accounts')} />
         <ListItem icon="pricetags-outline" title="Kategori" subtitle="Kategori & subkategori pemasukan/pengeluaran" onPress={() => nav.navigate('Categories')} />
         <ListItem icon="repeat-outline" title="Transaksi berulang & pengingat" subtitle={info.data ? `${info.data.recurring} jadwal` : undefined} onPress={() => nav.navigate('Recurring')} />
+        <ListItem icon="people-outline" title="Utang & patungan" subtitle="Siapa berutang, dan sudah lunas atau belum" onPress={() => nav.navigate('Debts')} />
+        <ListItem icon="flag-outline" title="Target tabungan" subtitle="Dana darurat, liburan, dan lainnya" onPress={() => nav.navigate('Goals')} />
+        <ListItem icon="calendar-outline" title="Awal bulan keuangan" subtitle={settings.monthStartDay > 1 ? `Tanggal ${settings.monthStartDay}, mengikuti gajian` : 'Tanggal 1'} onPress={() => setDayOpen(true)} />
         <ListItem icon="notifications-outline" title="Catat otomatis dari notifikasi" subtitle={info.data?.review ? `${info.data.review} perlu dicek` : 'QRIS & transfer dari bank atau e-wallet'} onPress={() => nav.navigate('NotifCapture')} last />
       </Card>
 
@@ -118,8 +123,11 @@ export default function SettingsScreen() {
       </Card>
 
       <InfoNote icon="phone-portrait-outline">Semua data FinTrack disimpan secara lokal di perangkat ini (SQLite) dan tidak disinkronkan ke server atau perangkat lain. Gunakan Backup untuk memindahkan data atau mengamankannya.</InfoNote>
-      <Txt v="tiny" center>FinTrack 1.3.0</Txt>
+      <Txt v="tiny" center>FinTrack 1.4.0</Txt>
 
+      <SelectSheet visible={dayOpen} onClose={() => setDayOpen(false)} title="Bulan dimulai tanggal" value={String(settings.monthStartDay)}
+        options={Array.from({ length: MAX_START_DAY }, (_, i) => ({ value: String(i + 1), label: `Tanggal ${i + 1}`, subtitle: i === 0 ? 'Seperti kalender biasa' : i + 1 === 25 ? 'Contoh: Oktober = 25 Sep – 24 Okt' : undefined }))}
+        onSelect={async (v) => { await updateSettings({ monthStartDay: Number(v) }); notifyDataChanged(); }} />
       <Sheet visible={wipeOpen} onClose={() => setWipeOpen(false)} title="Konfirmasi terakhir">
         <Txt v="body" style={{ marginBottom: space.md }}>Ketik <Txt v="bodyStrong" color={c.expense}>HAPUS</Txt> untuk menghapus {info.data?.count ?? 0} transaksi dan seluruh data lain secara permanen.</Txt>
         <Input value={confirmText} onChangeText={setConfirmText} autoCapitalize="characters" placeholder="HAPUS" />

@@ -9,7 +9,7 @@ import {
 } from '../ui/components';
 import { DateField } from '../ui/DateField';
 import { formatRupiah, parseRupiahInput, formatAmountTyping } from '../domain/money';
-import { formatDate, relativeDayLabel, todayJakarta } from '../domain/dates';
+import { formatDate, relativeDayLabel, todayJakarta, cycleMonth, monthRange } from '../domain/dates';
 import { PERIOD_LABEL, resolvePeriod, type PeriodPreset } from '../domain/periods';
 import type { TxFilter, TxType, TxView } from '../domain/types';
 import { TX_TYPE_LABEL } from '../domain/types';
@@ -24,7 +24,7 @@ export function TransactionList({ locked, header }: { locked?: TxFilter; header?
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [period, setPeriod] = useState<PeriodChoice>(locked?.from ? 'custom' : 'all');
-  const [custom, setCustom] = useState({ from: locked?.from ?? todayJakarta().slice(0, 7) + '-01', to: locked?.to ?? todayJakarta() });
+  const [custom, setCustom] = useState({ from: locked?.from ?? monthRange(cycleMonth(todayJakarta())).from, to: locked?.to ?? todayJakarta() });
   const [type, setType] = useState<TxType | undefined>(locked?.type);
   const [categoryId, setCategoryId] = useState<string | undefined>(locked?.categoryIds?.[0]);
   const [accountId, setAccountId] = useState<string | undefined>(locked?.accountId);

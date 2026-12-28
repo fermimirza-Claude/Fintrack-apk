@@ -139,6 +139,33 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE notif_captures ADD COLUMN decision TEXT;
   CREATE INDEX IF NOT EXISTS idx_capture_template ON notif_captures(package, template);
   `,
+  // v4 — debts per person and savings goals
+  // A debt is an ordinary transfer or expense on the hidden account 'acc_debts'; this table only names the person,
+  // so amounts live in one place and deleting the transaction also undoes the debt.
+  `
+  CREATE TABLE IF NOT EXISTS debt_entries (
+    tx_id TEXT PRIMARY KEY NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    person TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_debt_person ON debt_entries(person);
+
+  CREATE TABLE IF NOT EXISTS goals (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    target INTEGER NOT NULL CHECK (target > 0),
+    target_date TEXT,
+    account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS goal_entries (
+    id TEXT PRIMARY KEY NOT NULL,
+    goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK (amount <> 0),
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_goal_entries ON goal_entries(goal_id, date);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

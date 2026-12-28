@@ -1,5 +1,6 @@
 package com.fintrack.notiflistener
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -37,7 +38,27 @@ object QuickPanel {
     else -> null
   }
 
-  fun show(c: Context, status: String = HINT, undoId: String? = null) {
+  /** With today's safe amount in front, as long as nothing is waiting that would change it. */
+  fun hint(c: Context, now: Long = System.currentTimeMillis()): String {
+    val a = NotifStore.allowance(c)
+    val amount = when (a.date) {
+      EveningSummary.today(now) -> a.today
+      EveningSummary.today(now - DAY) -> a.next
+      else -> -1L
+    }
+    return if (amount < 0 || NotifStore.pending(c).isNotEmpty()) HINT else "Aman belanja hari ini Rp${EveningSummary.rupiah(amount)}. $HINT"
+  }
+
+  private const val DAY = 86_400_000L
+  const val ACTION_DAY = "com.fintrack.notiflistener.NEW_DAY"
+  /** Shortly after midnight the amount of the old day is replaced. */
+  fun scheduleNewDay(c: Context) {
+    val am = c.getSystemService(AlarmManager::class.java) ?: return
+    val alarm = PendingIntent.getBroadcast(c, 6, Intent(ACTION_DAY).setClass(c, SystemReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    if (NotifStore.flag(c, NotifStore.PANEL)) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, EveningSummary.nextTime(System.currentTimeMillis(), 0), alarm) else am.cancel(alarm)
+  }
+
+  fun show(c: Context, status: String = hint(c), undoId: String? = null) {
     if (!NotifStore.flag(c, NotifStore.PANEL)) return
     val nm = c.getSystemService(NotificationManager::class.java) ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -3,6 +3,7 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
+import type { BackupFolder } from './autoBackup';
 
 /** Writes text to a cache file and opens the Android share sheet (save to Files/Drive, send, etc.). */
 export async function shareTextFile(filename: string, content: string, mimeType: string): Promise<void> {
@@ -49,3 +50,26 @@ export async function pickReceipt(source: 'camera' | 'library'): Promise<string 
 export async function deleteReceipt(uri: string | null | undefined) {
   if (uri && uri.startsWith(RECEIPT_DIR)) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
 }
+
+const SAF = FileSystem.StorageAccessFramework;
+
+/** Lets the user choose the folder for automatic backups. Null when cancelled. */
+export async function pickBackupFolder(): Promise<string | null> {
+  const r = await SAF.requestDirectoryPermissionsAsync();
+  return r.granted ? r.directoryUri : null;
+}
+
+/** ".../document/primary%3ADocuments%2FFinTrack%2Fa.json" -> "primary:Documents/FinTrack/a.json" */
+const pathOf = (uri: string) => { try { return decodeURIComponent(uri.split('/').pop() ?? ''); } catch { return ''; } };
+export const folderLabel = (uri: string) => pathOf(uri).replace(/^[^:]*:/, '') || 'Folder pilihan';
+
+export const backupFolder: BackupFolder = {
+  write: async (dir, name, text) => {
+    const uri = await SAF.createFileAsync(dir, name, 'application/json');
+    await FileSystem.writeAsStringAsync(uri, text, { encoding: FileSystem.EncodingType.UTF8 });
+    return uri;
+  },
+  read: (uri) => FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.UTF8 }),
+  list: async (dir) => (await SAF.readDirectoryAsync(dir)).map((uri) => ({ uri, name: pathOf(uri).split('/').pop() ?? '' })),
+  remove: (uri) => FileSystem.deleteAsync(uri, { idempotent: true }),
+};

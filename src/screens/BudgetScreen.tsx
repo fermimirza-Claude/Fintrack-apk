@@ -7,7 +7,7 @@ import {
   SectionHeader, SelectField, SelectSheet, Sheet, Txt, toneColors,
 } from '../ui/components';
 import { formatAmountTyping, formatPercent, formatRupiah, parseRupiahInput } from '../domain/money';
-import { formatMonth, monthRange, shiftMonth, todayJakarta, diffDays } from '../domain/dates';
+import { cycleMonth, formatDate, formatMonth, monthRange, shiftMonth, todayJakarta, diffDays } from '../domain/dates';
 import type { BudgetStatus } from '../db/repo';
 import { ValidationError } from '../db/repo';
 import { space } from '../ui/theme';
@@ -17,8 +17,8 @@ const STATUS_LABEL = { safe: 'Aman', warning: 'Mendekati batas', over: 'Melebihi
 export default function BudgetScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { repo, colors: c, notifyDataChanged } = useApp();
-  const [month, setMonth] = useState(todayJakarta().slice(0, 7));
+  const { repo, colors: c, settings, notifyDataChanged } = useApp();
+  const [month, setMonth] = useState(cycleMonth(todayJakarta()));
   const [editing, setEditing] = useState<BudgetStatus | 'new' | null>(null);
   const [catPick, setCatPick] = useState(false);
   const [catId, setCatId] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export default function BudgetScreen() {
     ...cats.filter((s) => s.parentId === p.id).map((s) => ({ value: s.id, label: s.name, indent: true, subtitle: budgeted.has(s.id) ? 'Sudah ada anggaran' : undefined })),
   ]);
   const selCat = cats.find((x) => x.id === catId);
-  const isCurrent = month === todayJakarta().slice(0, 7);
+  const isCurrent = month === cycleMonth(todayJakarta());
   const daysLeft = isCurrent ? diffDays(monthRange(month).to, todayJakarta()) + 1 : 0;
 
   return (
@@ -88,6 +88,7 @@ export default function BudgetScreen() {
         <IconButton icon="chevron-back" onPress={() => setMonth(shiftMonth(month, -1))} label="Bulan sebelumnya" bg={c.surface} />
         <View style={{ alignItems: 'center' }}>
           <Txt v="h3">{formatMonth(month, true)}</Txt>
+          {settings.monthStartDay > 1 ? <Txt v="tiny">{formatDate(monthRange(month).from)} – {formatDate(monthRange(month).to)}</Txt> : null}
           {isCurrent ? <Txt v="tiny">{daysLeft} hari tersisa</Txt> : null}
         </View>
         <IconButton icon="chevron-forward" onPress={() => setMonth(shiftMonth(month, 1))} label="Bulan berikutnya" bg={c.surface} />

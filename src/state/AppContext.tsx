@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useColorScheme } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { Repo } from '../db/repo';
+import { setMonthStartDay } from '../domain/dates';
 import { dark, light, type Palette } from '../ui/theme';
 
 export type ThemePref = 'system' | 'light' | 'dark';
@@ -13,12 +14,16 @@ export interface AppSettings {
   dateFormat: DateFormatPref;
   lockEnabled: boolean;
   biometricEnabled: boolean;
+  /** Day the user's month begins, 1 for calendar months. */
+  monthStartDay: number;
 }
 
 interface Ctx {
   repo: Repo;
   colors: Palette;
   settings: AppSettings;
+  /** After a restore replaced the stored settings. */
+  reloadSettings: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   /** Increments whenever data changes; screens reload when it changes. */
   dataVersion: number;
@@ -32,12 +37,15 @@ const AppCtx = createContext<Ctx | null>(null);
 
 export async function readSettings(repo: Repo): Promise<AppSettings> {
   const s = await repo.allSettings();
+  const monthStartDay = parseInt(s.month_start_day ?? '1', 10) || 1;
+  setMonthStartDay(monthStartDay);
   return {
     profileName: s.profile_name ?? '',
     theme: (s.theme as ThemePref) ?? 'system',
     dateFormat: (s.date_format as DateFormatPref) ?? 'short',
     lockEnabled: s.lock_enabled === '1' && !!s.pin_hash,
     biometricEnabled: s.biometric_enabled === '1',
+    monthStartDay,
   };
 }
 
@@ -54,10 +62,12 @@ export function AppProvider({ repo, initialSettings, children }: { repo: Repo; i
     if (patch.dateFormat !== undefined) map.date_format = patch.dateFormat;
     if (patch.lockEnabled !== undefined) map.lock_enabled = patch.lockEnabled ? '1' : '0';
     if (patch.biometricEnabled !== undefined) map.biometric_enabled = patch.biometricEnabled ? '1' : '0';
+    if (patch.monthStartDay !== undefined) { map.month_start_day = String(patch.monthStartDay); setMonthStartDay(patch.monthStartDay); }
     for (const [k, v] of Object.entries(map)) await repo.setSetting(k, v);
     setSettings((s) => ({ ...s, ...patch }));
   }, [repo]);
 
+  const reloadSettings = useCallback(async () => setSettings(await readSettings(repo)), [repo]);
   const notifyDataChanged = useCallback(() => setDataVersion((v) => v + 1), []);
 
   const colors = useMemo(() => {
@@ -66,8 +76,8 @@ export function AppProvider({ repo, initialSettings, children }: { repo: Repo; i
   }, [settings.theme, scheme]);
 
   const value = useMemo(
-    () => ({ repo, colors, settings, updateSettings, dataVersion, notifyDataChanged, voiceDraft, setVoiceDraft }),
-    [repo, colors, settings, updateSettings, dataVersion, notifyDataChanged, voiceDraft],
+    () => ({ repo, colors, settings, updateSettings, reloadSettings, dataVersion, notifyDataChanged, voiceDraft, setVoiceDraft }),
+    [repo, colors, settings, updateSettings, reloadSettings, dataVersion, notifyDataChanged, voiceDraft],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

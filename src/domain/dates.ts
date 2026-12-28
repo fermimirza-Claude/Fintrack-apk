@@ -130,9 +130,30 @@ export function endOfMonth(s: string): string {
   return toYMD(y, m, daysInMonth(y, m));
 }
 
+// ---- the user's own month, e.g. from payday (25) up to the day before the next one
+let monthStartDay = 1;
+export const MAX_START_DAY = 28;
+/** 1 = calendar months. Set once from the settings; every report and budget follows it. */
+export function setMonthStartDay(day: number) {
+  monthStartDay = Number.isInteger(day) && day >= 1 && day <= MAX_START_DAY ? day : 1;
+}
+export function getMonthStartDay(): number { return monthStartDay; }
+
+/**
+ * Range of a month key. A month is named after the calendar month that holds most of it:
+ * start day 25 -> "2026-10" is 25 Sep – 24 Oct; start day 5 -> 5 Oct – 4 Nov.
+ */
 export function monthRange(month: string): { from: string; to: string } {
-  const first = month + '-01';
-  return { from: first, to: endOfMonth(first) };
+  const first = monthStartDay > 15 ? shiftMonth(month, -1) : month;
+  const from = `${first}-${pad(monthStartDay)}`;
+  return { from, to: addDays(`${shiftMonth(first, 1)}-${pad(monthStartDay)}`, -1) };
+}
+
+/** Month key a date belongs to. */
+export function cycleMonth(date: string): string {
+  const key = date.slice(0, 7);
+  const started = parseYMD(date).d >= monthStartDay;
+  return monthStartDay > 15 ? (started ? shiftMonth(key, 1) : key) : started ? key : shiftMonth(key, -1);
 }
 
 export function shiftMonth(month: string, n: number): string {

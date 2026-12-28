@@ -4,11 +4,13 @@ import {
   type Bucket, type Granularity, type HealthIndicator, type Insight,
 } from '../domain/analytics';
 import {
-  addDays, diffDays, endOfMonth, formatDate, MONTHS_SHORT, parseYMD, shiftMonth, startOfMonth, startOfWeek, todayJakarta,
+  addDays, cycleMonth, diffDays, formatDate, monthRange, MONTHS_SHORT, parseYMD, shiftMonth, startOfWeek, todayJakarta,
 } from '../domain/dates';
 import { formatRupiah, percentChange } from '../domain/money';
-import { previousPeriod, periodLabel } from '../domain/periods';
+import { previousPeriod, periodLabel, wholeMonth } from '../domain/periods';
 import { dueOccurrences } from '../domain/recurring';
+import { loadSafe } from './safe';
+import type { SafeToSpend } from '../domain/goals';
 import type { AccountWithBalance, TxView } from '../domain/types';
 
 function shortRange(from: string, to: string): string {
@@ -22,6 +24,10 @@ export interface DashboardData {
   isEmpty: boolean;
   today: string;
   month: string;
+  monthFrom: string;
+  safe: SafeToSpend;
+  /** Owed to the user, included in the balance and assets. */
+  receivable: number;
   balance: number;
   assets: number;
   liabilities: number;
@@ -46,20 +52,18 @@ export interface DashboardData {
 /** Everything on the dashboard, computed from the database (no hard-coded numbers). */
 export async function loadDashboard(repo: Repo): Promise<DashboardData> {
   const today = todayJakarta();
-  const month = today.slice(0, 7);
-  const mStart = startOfMonth(today);
-  const mEnd = endOfMonth(today);
+  const month = cycleMonth(today);
+  const { from: mStart, to: mEnd } = monthRange(month);
   const elapsed = diffDays(today, mStart) + 1;
   const totalDays = diffDays(mEnd, mStart) + 1;
 
   // Month-to-date vs the same days of last month: a fair comparison mid-month.
   const prevMonth = shiftMonth(month, -1);
-  const prevStart = prevMonth + '-01';
-  const prevEndFull = endOfMonth(prevStart);
+  const { from: prevStart, to: prevEndFull } = monthRange(prevMonth);
   const prevSameDay = addDays(prevStart, elapsed - 1);
   const prevEnd = prevSameDay > prevEndFull ? prevEndFull : prevSameDay;
 
-  const [count, accounts, cur, prev, categories, prevCategories, recent, budgets, activeDays, hasDemo] = await Promise.all([
+  const [count, accounts, cur, prev, categories, prevCategories, recent, budgets, activeDays, hasDemo, people, safe] = await Promise.all([
     repo.transactionCount(),
     repo.accountsWithBalance(today),
     repo.totals(mStart, today),
@@ -70,10 +74,15 @@ export async function loadDashboard(repo: Repo): Promise<DashboardData> {
     repo.budgetStatuses(month),
     repo.activeDayCount(mStart, today),
     repo.hasDemoData(),
+    repo.debtPeople(today),
+    loadSafe(repo),
   ]);
-  const balance = accounts.reduce((s, a) => s + a.balance, 0);
-  const assets = accounts.filter((a) => a.balance > 0).reduce((s, a) => s + a.balance, 0);
-  const liabilities = accounts.filter((a) => a.balance < 0).reduce((s, a) => s + a.balance, 0);
+  // The debt account counts per person: one person's loan must not hide a debt to another.
+  const owned = [...accounts.map((a) => a.balance), ...people.map((p) => p.net)];
+  const balance = await repo.totalBalance(today);
+  const receivable = people.reduce((s, p) => s + Math.max(0, p.net), 0);
+  const assets = owned.filter((n) => n > 0).reduce((s, n) => s + n, 0);
+  const liabilities = owned.filter((n) => n < 0).reduce((s, n) => s + n, 0);
   const balanceMonthStart = await repo.totalBalance(addDays(mStart, -1));
   const balanceSeries = await repo.balanceSeries(addDays(today, -29), today);
 
@@ -113,7 +122,7 @@ export async function loadDashboard(repo: Repo): Promise<DashboardData> {
   });
 
   return {
-    isEmpty: count === 0, today, month, balance, assets, liabilities,
+    isEmpty: count === 0, today, month, monthFrom: mStart, safe, receivable, balance, assets, liabilities,
     balanceChange: balance - balanceMonthStart,
     income: cur.income, expense: cur.expense, net: cur.net,
     incomeChange: percentChange(cur.income, prev.income), expenseChange: percentChange(cur.expense, prev.expense),
@@ -138,7 +147,7 @@ export async function loadChart(repo: Repo, mode: ChartMode): Promise<ChartData>
   let from: string;
   let g: Granularity;
   if (mode === 'weekly') { from = addDays(startOfWeek(today), -7 * 7); g = 'week'; }
-  else if (mode === 'monthly') { from = shiftMonth(today.slice(0, 7), -5) + '-01'; g = 'month'; }
+  else if (mode === 'monthly') { from = monthRange(shiftMonth(cycleMonth(today), -5)).from; g = 'month'; }
   else { from = `${parseInt(today.slice(0, 4)) - 4}-01-01`; g = 'year'; }
   const flows = await repo.dailyFlows(from, today);
   const buckets = fillBuckets(makeBuckets(from, today, g), flows, g);
@@ -218,11 +227,11 @@ export async function loadReport(repo: Repo, from: string, to: string): Promise<
   const balanceStart = await repo.totalBalance(addDays(from, -1));
   const balanceEnd = await repo.totalBalance(effectiveTo >= from ? effectiveTo : from);
   const balanceSeries = days > 0 ? await repo.balanceSeries(from, effectiveTo) : [];
-  const isCurrentMonth = from === startOfMonth(today) && to === endOfMonth(today);
+  const whole = wholeMonth(from, to);
+  const isCurrentMonth = whole === cycleMonth(today);
   const label = periodLabel({ from, to });
   const prevLabel = periodLabel(prev) + (running ? ' (jumlah hari berjalan yang sama)' : '');
-  const budgets = isCurrentMonth || (from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01') && to === endOfMonth(to))
-    ? await repo.budgetStatuses(from.slice(0, 7)) : [];
+  const budgets = whole ? await repo.budgetStatuses(whole) : [];
   const insights = buildInsights({
     periodLabel: `periode ${label}`, comparisonLabel: `periode sebelumnya (${prevLabel})`,
     income: totals.income, expense: totals.expense, prevIncome: prevTotals.income, prevExpense: prevTotals.expense,

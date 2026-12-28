@@ -1,7 +1,8 @@
 import { addDays, isValidDate, isValidTime, monthRange, nowIso, shiftMonth, todayJakarta } from '../domain/dates';
+import { DEBT_ACCOUNT_ID, DEBT_ACCOUNT_NAME, personName } from '../domain/debt';
 import { anchorDayOf, dueOccurrences, nextOccurrence } from '../domain/recurring';
 import type {
-  Account, AccountType, AccountWithBalance, Budget, Category, CategoryKind, Frequency,
+  Account, AccountType, AccountWithBalance, Budget, Category, CategoryKind, DebtPerson, Frequency, Goal,
   NewTransactionInput, NotifCapture, NotifSource, PaymentMethod, RecurringRule, Transaction, TxFilter, TxType, TxView,
 } from '../domain/types';
 import { DEFAULT_CATEGORIES } from './seed';
@@ -183,23 +184,30 @@ export class Repo {
   }
 
   // ================= accounts =================
+  /** The user's own accounts. The hidden debt account is never offered for choosing or editing. */
   async listAccounts(includeInactive = true): Promise<Account[]> {
     const rows = await this.db.all<Row>(
-      `SELECT * FROM accounts ${includeInactive ? '' : 'WHERE is_active = 1'} ORDER BY sort_order, created_at`,
+      `SELECT * FROM accounts WHERE id <> ? ${includeInactive ? '' : 'AND is_active = 1'} ORDER BY sort_order, created_at`, [DEBT_ACCOUNT_ID],
     );
     return rows.map(mapAccount);
+  }
+
+  /** Any account by id, the hidden debt account included (to show a debt row in the form). */
+  async getAccount(id: string): Promise<Account | null> {
+    const r = await this.db.first<Row>('SELECT * FROM accounts WHERE id = ?', [id]);
+    return r ? mapAccount(r) : null;
   }
 
   async accountsWithBalance(asOf: string = '9999-12-31', includeInactive = true): Promise<AccountWithBalance[]> {
     const rows = await this.db.all<Row>(
       `SELECT a.*, (${BALANCE_SQL}) AS balance FROM accounts a
-       ${includeInactive ? '' : 'WHERE a.is_active = 1'} ORDER BY a.sort_order, a.created_at`,
-      [asOf, asOf],
+       WHERE a.id <> ? ${includeInactive ? '' : 'AND a.is_active = 1'} ORDER BY a.sort_order, a.created_at`,
+      [asOf, asOf, DEBT_ACCOUNT_ID],
     );
     return rows.map((r) => ({ ...mapAccount(r), balance: Number(r.balance) }));
   }
 
-  /** Total of all account balances (credit-card debt is negative and reduces the total). */
+  /** Total of all balances, debts included (what the user owes is negative and reduces the total). */
   async totalBalance(asOf: string = '9999-12-31'): Promise<number> {
     const r = await this.db.first<{ total: number }>(
       `SELECT COALESCE(SUM(${BALANCE_SQL}), 0) AS total FROM accounts a`,
@@ -246,7 +254,7 @@ export class Repo {
     if ((await this.accountTxCount(id)) > 0) {
       throw new ValidationError('Akun masih memiliki transaksi. Nonaktifkan akun sebagai gantinya.');
     }
-    const n = await this.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM accounts');
+    const n = await this.db.first<{ n: number }>('SELECT COUNT(*) AS n FROM accounts WHERE id <> ?', [DEBT_ACCOUNT_ID]);
     if ((n?.n ?? 0) <= 1) throw new ValidationError('Minimal harus ada satu akun.');
     await this.db.transaction(async () => {
       await this.db.run('DELETE FROM recurring_transactions WHERE account_id = ? OR to_account_id = ?', [id, id]);
@@ -317,6 +325,10 @@ export class Repo {
 
   // ================= transactions =================
   private async validateTx(input: NewTransactionInput): Promise<void> {
+    if (input.person !== undefined) {
+      if (!input.person.trim()) throw new ValidationError('Nama orangnya wajib diisi.');
+      await this.ensureDebtAccount();
+    }
     if (!['income', 'expense', 'transfer'].includes(input.type)) throw new ValidationError('Jenis transaksi tidak valid.');
     if (!Number.isInteger(input.amount) || input.amount <= 0) throw new ValidationError('Nominal harus lebih dari Rp0.');
     if (input.amount > 999_999_999_999) throw new ValidationError('Nominal terlalu besar.');
@@ -359,6 +371,7 @@ export class Repo {
         input.isDemo ? 1 : 0, now, now,
       ],
     );
+    if (input.person !== undefined) await this.db.run('INSERT INTO debt_entries (tx_id, person) VALUES (?,?)', [id, await this.knownPerson(input.person)]);
   }
 
   private async insertFee(parentId: string, input: NewTransactionInput) {
@@ -388,6 +401,16 @@ export class Repo {
       await this.insertFee(id, input);
     });
     return id;
+  }
+
+  /** Several rows that belong together (a shared bill): all or none. */
+  async createTransactions(inputs: NewTransactionInput[]): Promise<string[]> {
+    for (const i of inputs) await this.validateTx(i);
+    const ids = inputs.map(() => newId());
+    await this.db.transaction(async () => {
+      for (const [n, input] of inputs.entries()) { await this.insertTxRow(ids[n], input, null); await this.insertFee(ids[n], input); }
+    });
+    return ids;
   }
 
   async getTransaction(id: string): Promise<(TxView & { fee: number }) | null> {
@@ -430,6 +453,7 @@ export class Repo {
   async duplicateTransaction(id: string, date = todayJakarta(), time?: string): Promise<string> {
     const t = await this.getTransaction(id);
     if (!t) throw new ValidationError('Transaksi tidak ditemukan.');
+    if (await this.debtPersonOf(id)) throw new ValidationError('Catat utang yang baru lewat menu Utang & patungan.');
     return this.createTransaction({
       type: t.type, amount: t.amount, title: t.title, categoryId: t.categoryId, accountId: t.accountId,
       toAccountId: t.toAccountId, date, time: time ?? t.time, paymentMethod: t.paymentMethod, note: t.note,
@@ -887,7 +911,7 @@ export class Repo {
               (SELECT x.category_id FROM transactions x WHERE x.type = 'expense' AND x.amount = t.amount AND x.account_id = t.account_id
                 AND LOWER(x.title) = LOWER(t.title) ORDER BY x.date DESC, x.time DESC LIMIT 1) AS category_id
        FROM transactions t JOIN accounts a ON a.id = t.account_id AND a.is_active = 1
-       WHERE t.type = 'expense' AND t.is_demo = 0 AND t.recurring_id IS NULL AND t.linked_tx_id IS NULL AND t.date >= ?
+       WHERE t.type = 'expense' AND a.id <> 'acc_debts' AND t.is_demo = 0 AND t.recurring_id IS NULL AND t.linked_tx_id IS NULL AND t.date >= ?
          AND (',' || COALESCE(t.tags, '') || ',') NOT LIKE '%,otomatis,%' AND (',' || COALESCE(t.tags, '') || ',') NOT LIKE '%,penyesuaian,%'
        GROUP BY LOWER(t.title), t.amount, t.account_id HAVING COUNT(*) >= 2
        ORDER BY n DESC, last DESC LIMIT ?`, [addDays(todayJakarta(), -days), limit + 20]);
@@ -917,6 +941,80 @@ export class Repo {
     await this.db.run("UPDATE notif_captures SET title = '', body = '' WHERE status <> 'review' AND posted_at < ?", [olderThan]);
   }
 
+  // ================= debts =================
+  private async ensureDebtAccount(): Promise<void> {
+    await this.db.run(
+      "INSERT OR IGNORE INTO accounts (id, name, type, opening_balance, is_active, color, sort_order, is_demo, created_at) VALUES (?,?,'other',0,1,'#7C3AED',9999,0,?)",
+      [DEBT_ACCOUNT_ID, DEBT_ACCOUNT_NAME, nowIso()]);
+  }
+
+  /** Keeps "budi" and "Budi" one person: the spelling used first wins. */
+  private async knownPerson(name: string): Promise<string> {
+    const clean = personName(name);
+    const r = await this.db.first<{ person: string }>('SELECT person FROM debt_entries WHERE LOWER(person) = LOWER(?) LIMIT 1', [clean]);
+    return r?.person ?? clean;
+  }
+
+  async debtPersonOf(txId: string): Promise<string | null> {
+    return (await this.db.first<{ person: string }>('SELECT person FROM debt_entries WHERE tx_id = ?', [txId]))?.person ?? null;
+  }
+
+  /** Everyone with a recorded debt, open ones first. Money into the debt account raises what they owe. */
+  async debtPeople(asOf = '9999-12-31'): Promise<DebtPerson[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT e.person, COUNT(*) AS n, MAX(t.date) AS last,
+              SUM(CASE WHEN t.to_account_id = ? OR (t.type = 'income' AND t.account_id = ?) THEN t.amount WHEN t.account_id = ? THEN -t.amount ELSE 0 END) AS net
+       FROM debt_entries e JOIN transactions t ON t.id = e.tx_id WHERE t.date <= ? GROUP BY e.person ORDER BY (net = 0), last DESC, e.person`,
+      [DEBT_ACCOUNT_ID, DEBT_ACCOUNT_ID, DEBT_ACCOUNT_ID, asOf]);
+    return rows.map((r) => ({ person: r.person, net: Number(r.net), lastDate: r.last, count: Number(r.n) }));
+  }
+
+  async debtHistory(person: string): Promise<TxView[]> {
+    const rows = await this.db.all<Row>(
+      `${TX_VIEW_SELECT} JOIN debt_entries e ON e.tx_id = t.id WHERE e.person = ? ORDER BY t.date DESC, t.time DESC, t.created_at DESC`, [person]);
+    return rows.map(mapTxView);
+  }
+
+  // ================= goals =================
+  async listGoals(): Promise<Goal[]> {
+    const rows = await this.db.all<Row>('SELECT * FROM goals ORDER BY created_at, name');
+    return rows.map((r) => ({ id: r.id, name: r.name, target: Number(r.target), targetDate: r.target_date ?? null, accountId: r.account_id ?? null, createdAt: r.created_at }));
+  }
+
+  async saveGoal(g: { id?: string; name: string; target: number; targetDate: string | null; accountId: string | null }): Promise<string> {
+    const name = g.name.trim().slice(0, 60);
+    if (!name) throw new ValidationError('Nama target wajib diisi.');
+    if (!Number.isInteger(g.target) || g.target <= 0 || g.target > 999_999_999_999) throw new ValidationError('Jumlah target harus lebih dari Rp0.');
+    if (g.targetDate && !isValidDate(g.targetDate)) throw new ValidationError('Tanggal target tidak valid.');
+    if (g.accountId) {
+      const other = (await this.listGoals()).find((x) => x.accountId === g.accountId && x.id !== g.id);
+      if (other) throw new ValidationError(`Akun itu sudah dipakai untuk target “${other.name}”. Satu akun hanya untuk satu target.`);
+    }
+    const id = g.id ?? newId();
+    await this.db.run(
+      `INSERT INTO goals (id, name, target, target_date, account_id, created_at) VALUES (?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, target = excluded.target, target_date = excluded.target_date, account_id = excluded.account_id`,
+      [id, name, g.target, g.targetDate, g.accountId, nowIso()]);
+    return id;
+  }
+
+  async deleteGoal(id: string): Promise<void> {
+    await this.db.run('DELETE FROM goals WHERE id = ?', [id]);
+  }
+
+  /** Money set aside without moving it to another account. */
+  async goalSaved(id: string, asOf = '9999-12-31'): Promise<number> {
+    const r = await this.db.first<{ n: number }>('SELECT COALESCE(SUM(amount), 0) AS n FROM goal_entries WHERE goal_id = ? AND date <= ?', [id, asOf]);
+    return Number(r?.n ?? 0);
+  }
+
+  /** Positive: set aside. Negative: take out, at most what is there. */
+  async addGoalEntry(id: string, amount: number): Promise<void> {
+    if (!Number.isInteger(amount) || amount === 0) throw new ValidationError('Nominal harus lebih dari Rp0.');
+    if (amount < 0 && (await this.goalSaved(id)) + amount < 0) throw new ValidationError('Yang diambil lebih besar dari yang sudah disisihkan.');
+    await this.db.run('INSERT INTO goal_entries (id, goal_id, amount, date, created_at) VALUES (?,?,?,?,?)', [newId(), id, amount, todayJakarta(), nowIso()]);
+  }
+
   // ================= maintenance =================
   async hasDemoData(): Promise<boolean> {
     const r = await this.db.first<{ n: number }>(
@@ -942,6 +1040,7 @@ export class Repo {
     await this.db.transaction(async () => {
       await this.db.run('DELETE FROM notif_captures');
       await this.db.run('DELETE FROM notif_sources');
+      await this.db.run('DELETE FROM goals'); // entries follow through the foreign key
       await this.db.run('DELETE FROM transactions WHERE linked_tx_id IS NOT NULL');
       await this.db.run('DELETE FROM transactions');
       await this.db.run('DELETE FROM recurring_transactions');

@@ -30,6 +30,10 @@ export interface NotifListenerNative {
   takeVoiceDraft(): Promise<string[]>;
   /** Asks the launcher to add the microphone widget. False when it cannot. */
   pinVoiceWidget(): Promise<boolean>;
+  /** Safe amount for `date` and the day after, shown in the panel. Negative: not shown. */
+  setAllowance(date: string, today: number, next: number): Promise<void>;
+  /** Printed text of a photo, line by line with its position. Runs on the phone. */
+  readReceipt(uri: string): Promise<{ text: string; left: number; top: number; right: number; bottom: number }[]>;
   setEveningSummary(enabled: boolean): Promise<void>;
   /** spent < 0: amounts are hidden in the summary. */
   setSnapshot(date: string, spent: number, count: number, review: number): Promise<void>;

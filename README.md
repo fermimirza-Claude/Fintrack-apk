@@ -85,6 +85,14 @@ Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (p
 ### Catat cepat
 Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
 
+### Backup otomatis, aman dibelanjakan, gajian, utang, target, struk (1.4.0)
+- **Backup otomatis** (Pengaturan → Backup): pilih folder sekali; sekali sehari saat FinTrack dibuka, file JSON lengkap ditulis, dibaca ulang untuk dicek, dan 14 hari terakhir disimpan. Folder itu masih di HP, jadi Dashboard mengingatkan untuk mengirim salinan ke luar HP tiap 14 hari. File tidak dikunci sandi.
+- **Aman dibelanjakan hari ini** = (uang di dompet, bank, e-wallet − tagihan kartu − tagihan dan transfer terjadwal sampai akhir periode − yang sudah dan perlu disisihkan untuk target) ÷ sisa hari, dibulatkan ke bawah ke ribuan, dikurangi belanja hari ini. Akun jenis Tabungan dan pemasukan yang belum masuk tidak dihitung. Bisa diberi batas belanja bulanan. Juga tampil di panel notifikasi (tidak bila PIN aktif).
+- **Awal bulan keuangan** (Pengaturan, tanggal 1–28): Dashboard, Anggaran, dan Laporan mengikuti tanggal gajian. Mulai tanggal 25: "Oktober" = 25 Sep – 24 Okt.
+- **Utang & patungan**: catat dari menu, Catat cepat, atau suara ("Budi pinjam 200 ribu", "Budi bayar utang 50 ribu", "makan 300 ribu patungan sama Budi dan Ani"). Pinjaman adalah transfer ke akun tersembunyi `acc_debts`, jadi bukan pengeluaran, dan pembayaran kembali bukan pemasukan.
+- **Target tabungan**: progres dari uang yang disisihkan atau dari saldo akun khusus, plus jumlah per bulan bila ada tanggal target.
+- **Foto struk**: total, nama toko, dan tanggal diisi otomatis bila terbaca, dan hanya kolom yang masih kosong. Dibaca di HP dengan ML Kit (Google); foto tidak diunggah, tetapi ML Kit dapat mengirim data pemakaian teknis ke Google.
+
 ### Catat pakai suara (1.3.0)
 - Tiga pintu: tombol **Bicara** di panel notifikasi, **widget mikrofon** di layar utama, dan tombol mikrofon di Dashboard.
 - Satu kalimat boleh berisi beberapa belanja: "kopi dua puluh lima ribu terus parkir dua ribu sama makan siang tiga puluh lima ribu" menjadi tiga catatan.
@@ -142,7 +150,7 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 npm test            # 43 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil v1.3.0: **47/47 lulus**, mencakup skenario brief:
+Hasil v1.4.0: **56/56 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

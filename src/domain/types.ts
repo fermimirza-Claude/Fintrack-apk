@@ -130,6 +130,21 @@ export interface NewTransactionInput {
   recurringId?: string | null;
   recurringDate?: string | null;
   isDemo?: boolean;
+  /** Only for rows on the debt account: whose debt this changes. */
+  person?: string;
+}
+
+/** Net > 0: they owe the user. Net < 0: the user owes them. */
+export interface DebtPerson { person: string; net: number; lastDate: string; count: number }
+
+export interface Goal {
+  id: string;
+  name: string;
+  target: number;
+  targetDate: string | null;
+  /** Account that holds only this goal's money; its balance is then the progress. */
+  accountId: string | null;
+  createdAt: string;
 }
 
 export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {

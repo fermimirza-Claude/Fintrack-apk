@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -42,6 +43,7 @@ class NotifListenerModule : Module() {
       NotifStore.setFlag(context, NotifStore.PANEL, enabled)
       // Showing it again also clears "waiting" once the app has read the queue.
       if (enabled) QuickPanel.show(context) else QuickPanel.hide(context)
+      QuickPanel.scheduleNewDay(context)
     }
 
     AsyncFunction("startVoice") { context.startActivity(VoiceActivity.intent(context)) }
@@ -57,6 +59,16 @@ class NotifListenerModule : Module() {
 
     AsyncFunction("setSnapshot") { date: String, spent: Double, count: Int, review: Int ->
       NotifStore.setSnapshot(context, EveningSummary.Snapshot(date, spent.toLong(), count, review))
+    }
+
+    AsyncFunction("setAllowance") { date: String, today: Double, next: Double ->
+      NotifStore.setAllowance(context, NotifStore.Allowance(date, today.toLong(), next.toLong()))
+      QuickPanel.show(context)
+      QuickPanel.scheduleNewDay(context)
+    }
+
+    AsyncFunction("readReceipt") { uri: String, promise: Promise ->
+      readReceipt(context, uri, { promise.resolve(it) }, { promise.reject("ERR_RECEIPT", it.message ?: "Struk tidak terbaca", it) })
     }
 
     AsyncFunction("clearPending") { NotifStore.clear(context) }

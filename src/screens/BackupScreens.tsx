@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
-import { useApp } from '../state/AppContext';
+import { useApp, useData } from '../state/AppContext';
 import { Button, Card, Field, InfoNote, ListItem, Row, Screen, SectionHeader, SelectField, SelectSheet, SwitchRow, Txt } from '../ui/components';
 import { DateField } from '../ui/DateField';
-import { createBackup, parseBackup, restoreBackup, BackupError, type BackupFile, type BackupSummary } from '../services/backup';
+import { parseBackup, restoreBackup, BackupError, type BackupFile, type BackupSummary } from '../services/backup';
 import { buildImportPlan, dupKey, guessMapping, IMPORT_FIELD_LABEL, parseCsv, transactionsToCsv, type ColumnMapping, type ImportField, type ImportPlan } from '../services/csv';
-import { pickTextFile, sharePdfFromHtml, shareTextFile } from '../services/files';
+import { backupFolder, folderLabel, pickBackupFolder, pickTextFile, sharePdfFromHtml, shareTextFile } from '../services/files';
+import { backupStatus, DATE_KEY, DIR_KEY, ERROR_KEY, KEEP_FILES, runAutoBackup } from '../services/autoBackup';
+import { shareBackup } from '../services/shareBackup';
 import { loadReport } from '../services/dashboard';
 import { buildReportHtml } from '../services/reportPdf';
 import { syncReminders } from '../services/notifications';
@@ -16,7 +18,8 @@ import type { RootScreen } from '../navigation/types';
 import { space } from '../ui/theme';
 
 export function BackupScreen({ navigation }: RootScreen<'Backup'>) {
-  const { repo, notifyDataChanged } = useApp();
+  const { repo, colors: c, settings, notifyDataChanged, reloadSettings } = useApp();
+  const auto = useData(async (r) => ({ ...(await backupStatus(r)), dir: await r.getSetting(DIR_KEY) }));
   const [from, setFrom] = useState(todayJakarta().slice(0, 4) + '-01-01');
   const [to, setTo] = useState(todayJakarta());
   const [busy, setBusy] = useState<string | null>(null);
@@ -37,10 +40,26 @@ export function BackupScreen({ navigation }: RootScreen<'Backup'>) {
     await sharePdfFromHtml(`fintrack_laporan_${from}_${to}.pdf`, buildReportHtml(rep));
   });
   const backup = () => run('json', async () => {
-    const b = await createBackup(repo.raw);
-    await shareTextFile(`fintrack_backup_${todayJakarta()}.json`, JSON.stringify(b), 'application/json');
-    await repo.setSetting('last_backup_at', todayJakarta());
+    await shareBackup(repo);
+    notifyDataChanged();
   });
+  const runNow = async () => {
+    const r = await runAutoBackup(repo, backupFolder, true);
+    notifyDataChanged();
+    if (r === 'failed') throw new Error(`Backup tidak bisa disimpan di folder itu: ${await repo.getSetting(ERROR_KEY)}`);
+    Alert.alert(r === 'done' ? 'Backup tersimpan' : 'Folder tersimpan', r === 'done' ? 'File hari ini sudah ada di folder pilihan Anda dan isinya sudah dicek.' : 'Backup pertama dibuat setelah ada transaksi.');
+  };
+  const chooseFolder = () => run('auto', async () => {
+    const dir = await pickBackupFolder();
+    if (!dir) return;
+    await repo.setSetting(DIR_KEY, dir);
+    await repo.deleteSetting(DATE_KEY);
+    await runNow();
+  });
+  const stopAuto = () => Alert.alert('Matikan backup otomatis?', 'File yang sudah ada di folder tidak dihapus.', [
+    { text: 'Batal', style: 'cancel' },
+    { text: 'Matikan', style: 'destructive', onPress: async () => { for (const k of [DIR_KEY, DATE_KEY, ERROR_KEY]) await repo.deleteSetting(k); notifyDataChanged(); } },
+  ]);
   const pickRestore = () => run('restore', async () => {
     const f = await pickTextFile(['application/json', 'text/plain', '*/*']);
     if (!f) return;
@@ -56,6 +75,7 @@ export function BackupScreen({ navigation }: RootScreen<'Backup'>) {
       { text: 'Batal', style: 'cancel' },
       { text: mode === 'replace' ? 'Ganti' : 'Gabungkan', style: mode === 'replace' ? 'destructive' : 'default', onPress: () => run('restore', async () => {
         await restoreBackup(repo.raw, pending.backup, mode);
+        await reloadSettings();
         await syncReminders(repo);
         setPending(null);
         notifyDataChanged();
@@ -68,7 +88,29 @@ export function BackupScreen({ navigation }: RootScreen<'Backup'>) {
     <Screen>
       <InfoNote>Data hanya tersimpan di perangkat ini. Simpan file backup ke Google Drive, email, atau penyimpanan lain lewat menu Bagikan agar data aman jika HP hilang atau diganti.</InfoNote>
 
-      <SectionHeader title="Backup & restore (JSON)" subtitle="Seluruh akun, kategori, transaksi, anggaran, jadwal berulang, dan pengaturan" />
+      <SectionHeader title="Backup otomatis" subtitle="Sekali sehari, saat FinTrack dibuka" />
+      <Card>
+        {auto.data?.on ? (
+          <>
+            <Txt v="bodyStrong">{folderLabel(auto.data.dir ?? '')}</Txt>
+            <Txt v="small" style={{ marginBottom: space.sm }}>{auto.data.lastAuto ? `Terakhir ${formatDate(auto.data.lastAuto, settings.dateFormat)}` : 'Belum ada backup'} · {KEEP_FILES} hari terakhir disimpan</Txt>
+            {auto.data.error ? <Txt v="small" color={c.expense} style={{ marginBottom: space.sm }}>Backup terakhir gagal. Pilih folder lagi.</Txt> : null}
+            <Row>
+              <Button small title="Backup sekarang" onPress={() => run('auto', runNow)} loading={busy === 'auto'} style={{ flex: 1 }} />
+              <Button small title="Ganti folder" variant="secondary" onPress={chooseFolder} style={{ flex: 1 }} />
+            </Row>
+            <Button small title="Matikan" variant="ghost" onPress={stopAuto} />
+          </>
+        ) : (
+          <>
+            <Txt v="small" style={{ marginBottom: space.md }}>Pilih folder sekali, misalnya folder baru bernama FinTrack di Documents. File di sana tetap ada walau FinTrack dihapus.</Txt>
+            <Button title="Pilih folder" icon="folder-open-outline" onPress={chooseFolder} loading={busy === 'auto'} />
+          </>
+        )}
+        <Txt v="tiny" style={{ marginTop: 8 }}>Folder ini masih di HP Anda. Supaya aman bila HP hilang, sesekali kirim juga “file backup” di bawah ke Google Drive. Isi file tidak dikunci sandi.</Txt>
+      </Card>
+
+      <SectionHeader title="Backup & restore (JSON)" subtitle={auto.data?.lastShared ? `Terakhir dikirim ${formatDate(auto.data.lastShared, settings.dateFormat)}` : 'Seluruh catatan dan pengaturan dalam satu file'} />
       <Card>
         <Button title="Buat file backup" icon="cloud-upload-outline" onPress={backup} loading={busy === 'json'} />
         <View style={{ height: space.sm }} />

@@ -41,7 +41,7 @@ export const requireOptionalNativeModule = (name: string) => {
     isAccessGranted: async () => st.granted, openAccessSettings: async () => { st.opened = true; }, openAppInfo: async () => undefined,
     setConfig: async (enabled: boolean, packages: string[]) => { st.config = { enabled, packages }; },
     getPending: async () => [...st.queue], removePending: async (ids: string[]) => { st.queue = st.queue.filter((x: any) => !ids.includes(x.id)); },
-    clearPending: async () => { st.queue = []; }, startVoice: async () => { st.voice = true; }, takeVoiceDraft: async () => { const d = st.draft ?? []; st.draft = []; return d; }, pinVoiceWidget: async () => false, setQuickPanel: async (v: boolean) => { st.panel = v; }, setEveningSummary: async (v: boolean) => { st.summary = v; }, setSnapshot: async (...a: any[]) => { st.snapshot = a; },
+    clearPending: async () => { st.queue = []; }, startVoice: async () => { st.voice = true; }, takeVoiceDraft: async () => { const d = st.draft ?? []; st.draft = []; return d; }, pinVoiceWidget: async () => false, setQuickPanel: async (v: boolean) => { st.panel = v; }, setEveningSummary: async (v: boolean) => { st.summary = v; }, setSnapshot: async (...a: any[]) => { st.snapshot = a; }, setAllowance: async (...a: any[]) => { st.allowance = a; }, readReceipt: async () => st.receipt ?? [],
     listApps: async () => [{ packageName: 'x.bca', label: 'BCA mobile' }, { packageName: 'x.gopay', label: 'GoPay' }, { packageName: 'x.kamera', label: 'Kamera' }],
   };
 };
@@ -79,8 +79,13 @@ export const cacheDirectory = 'file:///cache/';
 export const documentDirectory = 'file:///docs/';
 export const EncodingType = { UTF8: 'utf8' };
 export const writeAsStringAsync = async (uri: string, s: string) => { (window as any).__files = { ...((window as any).__files ?? {}), [uri]: s }; };
-export const readAsStringAsync = async () => '';
-export const deleteAsync = async () => undefined;
+export const readAsStringAsync = async (uri: string) => (window as any).__files?.[uri] ?? '';
+export const deleteAsync = async (uri: string) => { delete (window as any).__files?.[uri]; };
+export const StorageAccessFramework = {
+  requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'content://tree/primary%3ADocuments%2FFinTrack' }),
+  createFileAsync: async (dir: string, name: string) => `${dir}/document/${encodeURIComponent('primary:Documents/FinTrack/' + name)}`,
+  readDirectoryAsync: async (dir: string) => Object.keys((window as any).__files ?? {}).filter((k) => k.startsWith(dir)),
+};
 export const moveAsync = async () => undefined;
 export const copyAsync = async () => undefined;
 export const makeDirectoryAsync = async () => undefined;
@@ -89,5 +94,5 @@ export const shareAsync = async (uri: string) => { (window as any).__shared = [.
 export const getDocumentAsync = async () => ({ canceled: true });
 export const requestCameraPermissionsAsync = async () => ({ granted: false });
 export const launchCameraAsync = async () => ({ canceled: true });
-export const launchImageLibraryAsync = async () => ({ canceled: true });
+export const launchImageLibraryAsync = async () => ((window as any).__notif?.receipt ? { canceled: false, assets: [{ uri: 'file:///struk.jpg' }] } : { canceled: true });
 export const printToFileAsync = async ({ html }: any) => { (window as any).__pdfHtml = html; return { uri: 'file:///cache/print.pdf' }; };

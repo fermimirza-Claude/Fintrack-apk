@@ -7,13 +7,17 @@ import { useApp, useData } from '../state/AppContext';
 import { loadChart, loadDashboard, type ChartMode } from '../services/dashboard';
 import { loadDemoData } from '../services/demo';
 import {
-  AnimatedAmount, Card, ChangeBadge, EmptyState, ErrorBox, IconBadge, InfoNote, Loading, Pill, Row, SectionHeader,
+  AnimatedAmount, Button, Card, ChangeBadge, EmptyState, ErrorBox, IconBadge, InfoNote, Loading, Pill, Row, SectionHeader,
   Segmented, Txt, TxRow, toneColors, type IconName,
 } from '../ui/components';
 import { Donut, IncomeExpenseBars, Sparkline } from '../ui/charts';
-import { formatRupiah, formatPercent } from '../domain/money';
+import { formatRupiah, formatPercent, shortAmount } from '../domain/money';
 import { formatDate } from '../domain/dates';
 import { QuickEntry } from './QuickEntry';
+import { SafeCard } from './SafeCard';
+import { loadGoals } from '../services/safe';
+import { backupNotice, snoozeBackup } from '../services/autoBackup';
+import { shareBackup } from '../services/shareBackup';
 import { radius, space } from '../ui/theme';
 
 export default function DashboardScreen() {
@@ -24,6 +28,8 @@ export default function DashboardScreen() {
   const dash = useData(loadDashboard);
   const chart = useData((r) => loadChart(r, mode), [mode]);
   const review = useData((r) => r.captureCount('review'));
+  const extra = useData(async (r) => ({ people: await r.debtPeople(), goals: await loadGoals(r), backup: await backupNotice(r) }));
+  const x = extra.data;
   const d = dash.data;
 
   const addTx = (type: 'income' | 'expense' | 'transfer') => nav.navigate('TxForm', { type });
@@ -50,7 +56,7 @@ export default function DashboardScreen() {
         </Row>
       </View>
       <View style={{ flex: 1 }}>
-        <ScrollContent refreshing={dash.loading && !!d} onRefresh={() => { dash.reload(); chart.reload(); }}>
+        <ScrollContent refreshing={dash.loading && !!d} onRefresh={() => { dash.reload(); chart.reload(); extra.reload(); }}>
           {dash.error ? <ErrorBox message={dash.error} onRetry={dash.reload} /> : null}
           {!d ? <Loading /> : (
             <>
@@ -71,7 +77,26 @@ export default function DashboardScreen() {
                 </Card>
               ) : null}
 
+              {x?.backup ? (
+                <Card>
+                  <Txt v="bodyStrong">{x.backup.kind === 'failed' ? 'Backup otomatis gagal' : x.backup.kind === 'setup' ? 'Catatan Anda belum di-backup otomatis' : 'Simpan salinan di luar HP'}</Txt>
+                  <Txt v="small" style={{ marginVertical: 4 }}>
+                    {x.backup.kind === 'failed' ? 'Foldernya mungkin dihapus atau dipindah. Pilih folder lagi.'
+                      : x.backup.kind === 'setup' ? 'Kalau HP rusak, catatannya ikut hilang. Cukup pilih folder sekali.'
+                        : `${x.backup.days === null ? 'Backup harian masih di HP ini saja' : `Terakhir dikirim ${x.backup.days} hari lalu`}. Kirim ke Google Drive supaya aman bila HP hilang.`}
+                  </Txt>
+                  <Row style={{ marginTop: 4 }}>
+                    {x.backup.kind === 'share'
+                      ? <Button small title="Kirim sekarang" onPress={() => shareBackup(repo).then(notifyDataChanged).catch((e: any) => Alert.alert('Gagal', e?.message ?? String(e)))} />
+                      : <Button small title={x.backup.kind === 'failed' ? 'Perbaiki' : 'Atur backup'} onPress={() => nav.navigate('Backup')} />}
+                    {x.backup.kind !== 'failed' ? <Button small variant="ghost" title="Nanti" onPress={() => snoozeBackup(repo).then(notifyDataChanged)} /> : null}
+                  </Row>
+                </Card>
+              ) : null}
+
               <QuickEntry />
+
+              {!d.isEmpty ? <SafeCard s={d.safe} /> : null}
 
               {/* Hero: total balance */}
               <View style={{ backgroundColor: c.hero, borderRadius: radius.xl, padding: space.xl, marginBottom: space.md }}>
@@ -86,10 +111,11 @@ export default function DashboardScreen() {
                   </View>
                   <Sparkline values={d.balanceSeries.map((p) => p.balance)} color="#5EE6E0" />
                 </Row>
-                {d.liabilities < 0 ? (
-                  <Row gap={16} style={{ marginTop: space.md }}>
+                {d.liabilities < 0 || d.receivable ? (
+                  <Row gap={16} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
                     <Txt v="tiny" color={c.heroMuted}>Aset {formatRupiah(d.assets)}</Txt>
-                    <Txt v="tiny" color={c.heroMuted}>Utang {formatRupiah(Math.abs(d.liabilities))}</Txt>
+                    {d.liabilities < 0 ? <Txt v="tiny" color={c.heroMuted}>Utang {formatRupiah(Math.abs(d.liabilities))}</Txt> : null}
+                    {d.receivable ? <Txt v="tiny" color={c.heroMuted}>Termasuk piutang {formatRupiah(d.receivable)}</Txt> : null}
                   </Row>
                 ) : null}
               </View>
@@ -112,6 +138,11 @@ export default function DashboardScreen() {
                 </Row>
                 <Txt v="tiny" style={{ marginTop: 6 }}>Periode {d.mtdLabel}. Perubahan % dibandingkan {d.comparisonLabel} (jumlah hari sama).</Txt>
               </Card>
+
+              <Row gap={space.sm} style={{ alignItems: 'stretch' }}>
+                <MiniCard icon="people-outline" color={c.primary} label="Utang & patungan" onPress={() => nav.navigate('Debts')} value={debtLine(x?.people ?? [])} />
+                <MiniCard icon="flag-outline" color={c.accent} label="Target tabungan" onPress={() => nav.navigate('Goals')} value={goalLine(x?.goals ?? [])} />
+              </Row>
 
               {/* Quick actions */}
               <Row style={{ justifyContent: 'space-between', marginVertical: space.sm }}>
@@ -164,7 +195,7 @@ export default function DashboardScreen() {
                     {d.categories.length ? (
                       <Donut
                         slices={d.categories.map((x) => ({ key: x.categoryId ?? 'none', label: x.name, value: x.amount, color: x.color }))}
-                        onSlicePress={(key) => nav.navigate('TxFiltered', { title: d.categories.find((x) => (x.categoryId ?? 'none') === key)?.name ?? 'Kategori', categoryIds: key === 'none' ? undefined : [key], from: d.month + '-01', to: d.today, type: 'expense' })}
+                        onSlicePress={(key) => nav.navigate('TxFiltered', { title: d.categories.find((x) => (x.categoryId ?? 'none') === key)?.name ?? 'Kategori', categoryIds: key === 'none' ? undefined : [key], from: d.monthFrom, to: d.today, type: 'expense' })}
                       />
                     ) : <Txt v="small">Belum ada pengeluaran bulan ini.</Txt>}
                     {d.categories.length ? <Txt v="tiny" style={{ marginTop: 6 }}>Ketuk kategori untuk melihat transaksinya.</Txt> : null}
@@ -221,6 +252,26 @@ export default function DashboardScreen() {
         </ScrollContent>
       </View>
     </View>
+  );
+}
+
+function debtLine(people: { net: number }[]): string {
+  const owed = people.reduce((s, p) => s + Math.max(0, p.net), 0);
+  const owing = people.reduce((s, p) => s + Math.max(0, -p.net), 0);
+  return owed && owing ? `+${shortAmount(owed)} / −${shortAmount(owing)}` : owed ? `Ditagih ${formatRupiah(owed)}` : owing ? `Dibayar ${formatRupiah(owing)}` : people.length ? 'Semua lunas' : 'Belum ada';
+}
+function goalLine(goals: { name: string; percent: number; remaining: number }[]): string {
+  const g = goals.filter((i) => i.remaining).sort((a, b) => b.percent - a.percent)[0];
+  return g ? `${g.name} ${formatPercent(g.percent)}` : goals.length ? 'Semua tercapai' : 'Belum ada';
+}
+
+function MiniCard({ icon, color, label, value, onPress }: { icon: IconName; color: string; label: string; value: string; onPress: () => void }) {
+  return (
+    <Card style={{ flex: 1, marginBottom: 0 }} onPress={onPress}>
+      <Ionicons name={icon} size={18} color={color} />
+      <Txt v="small" style={{ marginTop: 4 }}>{label}</Txt>
+      <Txt v="smallStrong" numberOfLines={1}>{value}</Txt>
+    </Card>
   );
 }
 

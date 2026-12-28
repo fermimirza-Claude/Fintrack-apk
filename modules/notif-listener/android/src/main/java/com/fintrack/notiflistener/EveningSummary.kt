@@ -25,9 +25,9 @@ object EveningSummary {
   /** spent < 0 means "do not show amounts" (the app is protected with a PIN). */
   data class Snapshot(val date: String, val spent: Long, val count: Int, val review: Int)
 
-  fun nextTime(now: Long): Long = Calendar.getInstance(WIB).run {
+  fun nextTime(now: Long, hour: Int = HOUR): Long = Calendar.getInstance(WIB).run {
     timeInMillis = now
-    set(Calendar.HOUR_OF_DAY, HOUR); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     if (timeInMillis <= now) add(Calendar.DAY_OF_MONTH, 1)
     timeInMillis
   }
@@ -50,7 +50,7 @@ object EveningSummary {
     return parts.joinToString(" ")
   }
 
-  private fun rupiah(n: Long) = String.format(Locale.US, "%,d", n).replace(',', '.')
+  internal fun rupiah(n: Long) = String.format(Locale.US, "%,d", n).replace(',', '.')
 
   private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 4, Intent(ACTION).setClass(c, SystemReceiver::class.java),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -79,7 +79,8 @@ class SystemReceiver : BroadcastReceiver() {
   override fun onReceive(c: Context, i: Intent) {
     when (i.action) {
       EveningSummary.ACTION -> { if (NotifStore.flag(c, NotifStore.SUMMARY)) EveningSummary.post(c); EveningSummary.schedule(c) }
-      Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> { QuickPanel.show(c); EveningSummary.schedule(c) }
+      Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> { QuickPanel.show(c); QuickPanel.scheduleNewDay(c); EveningSummary.schedule(c) }
+      QuickPanel.ACTION_DAY -> { QuickPanel.show(c); QuickPanel.scheduleNewDay(c) }
     }
   }
 }

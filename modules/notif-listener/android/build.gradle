@@ -13,3 +13,8 @@ android {
     versionName '1.0.0'
   }
 }
+
+dependencies {
+  // Latin text model inside the app, so receipts can be read offline.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

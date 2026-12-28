@@ -1,5 +1,6 @@
 /** Reads short typed notes such as "kopi 25rb" or "bensin 100rb bca, parkir 2rb". Pure logic. */
 import { addDays, daysInMonth, isValidDate, parseYMD, startOfMonth, toYMD } from './dates';
+import { readDebt, readSplit, SPLIT_WORD, type DebtNote } from './debt';
 import { cleanSpokenTitle, splitByAmounts, wordsToNumbers } from './spoken';
 import type { Account, TxType } from './types';
 
@@ -11,6 +12,10 @@ export interface QuickItem {
   /** null: not mentioned, so the usual account applies. */
   account: Account | null;
   toAccount: Account | null;
+  /** "Budi pinjam 200rb". `type` and `title` describe it as an ordinary entry, in case nobody owes that person. */
+  debt?: DebtNote;
+  /** Names that share this bill with the user. */
+  split?: string[];
 }
 export type QuickResult = { items: QuickItem[]; error: null } | { items: null; error: string };
 
@@ -134,13 +139,17 @@ function parseItem(raw: string, accounts: Account[], today: string, carried: str
   let account = takeAfter(words, /^(pakai|pake|via|dari|lewat)$/i, accounts);
   if (!account && words.length > 1) {
     const hit = accountAt(words.slice(1), accounts, true); // never the whole text: "dompet 150rb" is a purchase
-    if (hit) { account = hit.account; words = words.slice(0, -hit.used); }
+    if (hit) { account = hit.account; words = words.slice(0, -hit.used); if (words.length > 1 && /^(ke|masuk)$/i.test(words[words.length - 1])) words.pop(); }
   }
+  const debt = readDebt(words.join(' '));
+  const split = debt ? null : readSplit(words.join(' '));
+  if (split && 'error' in split) return split.error;
+  if (split) words = (split.title || 'Patungan').split(' ');
   const spoken = cleanSpokenTitle(words.join(' '));
-  const type: TxType = INCOME.test(spoken) ? 'income' : 'expense';
+  const type: TxType = INCOME.test(spoken) || debt?.kind === 'repaid' || debt?.kind === 'borrow' ? 'income' : 'expense';
   const title = spoken.replace(/^[\s.,\-:=]+|[\s.,\-:=]+$/g, '');
   if (!/[a-z]{2}/i.test(title)) return `Tambahkan keterangan untuk ${label}. Contoh: kopi 25rb`;
-  return { ...item, type, title: (title[0].toUpperCase() + title.slice(1)).slice(0, 80), account, toAccount: null };
+  return { ...item, type, title: (title[0].toUpperCase() + title.slice(1)).slice(0, 80), account, toAccount: null, ...(debt ? { debt } : {}), ...(split ? { split: split.people } : {}) };
 }
 
 /** How much of the text after an amount still describes that purchase: "pakai BCA", "BCA", "di warteg". */
@@ -167,7 +176,14 @@ export function parseQuick(text: string, accounts: Account[], today: string): Qu
   const items: QuickItem[] = [];
   for (const line of all.text.split(/\n+/)) {
     // A comma followed by a digit belongs to the number ("1,5jt"); a full stop followed by a space ends a dictated sentence.
-    const parts = line.split(/;|,(?!\d)|[.!]\s+|\s\+\s/).filter((p) => /[a-z0-9]/i.test(p));
+    const parts: string[] = [];
+    for (const p of line.split(/;|,(?!\d)|[.!]\s+|\s\+\s/)) {
+      if (!/[a-z0-9]/i.test(p)) continue;
+      const prev = parts[parts.length - 1];
+      // "patungan sama Budi, Ani": the comma belongs to the list of names.
+      if (prev && SPLIT_WORD.test(prev) && !findAmounts(p).length) parts[parts.length - 1] = `${prev} dan ${p.trim()}`;
+      else parts.push(p);
+    }
     let carried: string | null = null; // "kemarin kopi 25rb, parkir 2rb": both were yesterday
     for (const part of parts) {
       for (const piece of splitByAmounts(part, findAmounts(part), (gap) => ownedLength(gap, accounts))) {

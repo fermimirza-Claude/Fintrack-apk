@@ -62,6 +62,8 @@ export function wordsToNumbers(text: string): string {
 
 const CONNECT = 'terus|trus|lalu|kemudian|habis itu|abis itu|setelah itu|sama|dan|plus|tambah|juga';
 const LEADING = new RegExp(`^(?:\\s|,|(?:${CONNECT})\\b)+`, 'i');
+const STRONG = /(?:^|\s)(?:terus|trus|lalu|kemudian|habis itu|abis itu|setelah itu)\s/i;
+const SHARED = /^\s*(?:patungan|urunan|dibagi|bagi\s+\d|split)/i;
 const FIRST_CONNECT = new RegExp(`(?:^|\\s)(?:${CONNECT})\\s`, 'i');
 
 /**
@@ -76,7 +78,8 @@ export function splitByAmounts(text: string, found: { start: number; end: number
   for (let i = 0; i < found.length - 1; i++) {
     const gapStart = found[i].end;
     const gap = text.slice(gapStart, found[i + 1].start);
-    const word = FIRST_CONNECT.exec(gap);
+    // In "300rb patungan sama Budi dan Ani terus …" only "terus" starts the next purchase.
+    const word = (SHARED.test(gap) ? STRONG : FIRST_CONNECT).exec(gap);
     let cut: number;
     if (word) cut = gapStart + word.index;
     else if (amountFirst) cut = found[i + 1].start;

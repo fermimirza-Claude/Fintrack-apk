@@ -175,6 +175,36 @@ await session({
     tapLabel('Pengaturan'), scrollMain(300), shot('50_pengaturan_suara.png'),
   ],
 });
+// 1f) 1.4.0: safe amount, debts, shared bill, goals, payday, backup, receipt
+const one = (sql) => dbCall('first', sql, []);
+const fill = (label, v) => async (page) => { await page.getByLabel(label, { exact: true }).last().fill(v); await page.waitForTimeout(300); };
+db.exec("DELETE FROM notif_captures; DELETE FROM transactions; DELETE FROM accounts WHERE id <> 'acc_cash'; UPDATE accounts SET opening_balance = 3000000; DELETE FROM app_settings WHERE key = 'last_account_id'");
+const ocr = [['INDOMARET', 0, 0], ['21/10/2026 18:22', 0, 1], ['TOTAL', 0, 2], ['53,000', 300, 2], ['TUNAI', 0, 3], ['100,000', 300, 3]].map(([text, left, r]) => ({ text, left, top: r * 40, right: left + 90, bottom: r * 40 + 24 }));
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'v14', notif: { granted: true, config: null, queue: [], receipt: ocr },
+  steps: [
+    async (page) => { await page.getByLabel('Catat cepat').fill('makan 300 ribu patungan sama Budi dan Ani, Citra pinjam 150 ribu'); await page.waitForTimeout(700); }, shot('60_patungan_cek.png'),
+    tapText('Catat 4 transaksi'), shot('61_aman.png'),
+    async (page) => { results.push(`split=${one("SELECT group_concat(type || amount) AS n FROM transactions").n}`, `allowance=${JSON.stringify(await page.evaluate(() => window.__notif.allowance))}`); },
+    async (page) => { await page.getByText('Aman dibelanjakan hari ini').first().click(); await page.waitForTimeout(500); }, shot('62_aman_rincian.png'),
+    fill('Batas belanja per bulan', '1000000'), tapText('Simpan'),
+    async (page) => { results.push(`allowance_limited=${JSON.stringify(await page.evaluate(() => window.__notif.allowance))}`); },
+    tapText('Utang & patungan'), shot('63_utang.png'), tapLabel('Rincian Budi'), shot('64_utang_budi.png'), tapText('Terima bayaran'), shot('65_bayar.png'), fill('Nominal utang', '60000'), tapText('Simpan'),
+    tapText('Catat utang atau patungan'), tapText('Patungan'), fill('Nama orang', 'Budi, Dewi'), fill('Nominal utang', '90000'), fill('Keterangan utang', 'Bensin'), shot('66_patungan_form.png'), tapText('Simpan'),
+    async (page) => { results.push(`debts=${dbCall('all', "SELECT person || ':' || SUM(CASE WHEN t.to_account_id = 'acc_debts' THEN amount ELSE -amount END) AS n FROM debt_entries e JOIN transactions t ON t.id = e.tx_id GROUP BY person", []).map((r) => r.n).join()}`); },
+    shot('67_utang_akhir.png'), tapLabel('Rincian Budi'), async (page) => { await page.getByText('Patungan Bensin: Budi').first().click(); await page.waitForTimeout(600); }, shot('68_form_utang.png'),
+    tapLabel('Kembali'), tapLabel('Kembali'),
+    tapText('Target tabungan'), tapText('Tambah target'), fill('Nama target', 'Liburan'), fill('Jumlah target', '1200000'), async (page) => { await page.getByRole('switch').first().click(); await page.waitForTimeout(300); }, shot('69_target_form.png'), tapText('Simpan'),
+    tapText('Sisihkan'), tapText('Simpan'), shot('70_target.png'), async () => { results.push(`goal_saved=${one('SELECT SUM(amount) AS n FROM goal_entries').n}`); },
+    tapLabel('Kembali'), tapLabel('Pengaturan'), shot('71_pengaturan.png'), tapText('Awal bulan keuangan'), tapText('Tanggal 25'), tapLabel('Anggaran'), shot('72_anggaran_gajian.png'),
+    async () => { results.push(`start_day=${one("SELECT value AS n FROM app_settings WHERE key = 'month_start_day'").n}`); },
+    tapLabel('Pengaturan'), tapText('Backup, restore, ekspor & impor'), tapText('Pilih folder'), shot('73_backup.png'),
+    async (page) => { results.push(`backup_files=${await page.evaluate(() => Object.keys(window.__files ?? {}).map((k) => decodeURIComponent(k).split('/').pop()).join())}`); },
+    tapLabel('Kembali'), tapLabel('Dashboard'), tapLabel('Foto struk'), confirmAlert('Galeri'), shot('74_struk.png'), tapText('Simpan transaksi'),
+    async () => { results.push(`receipt=${one("SELECT title || amount || date AS n FROM transactions WHERE receipt_uri IS NOT NULL")?.n}`); }, shot('75_dashboard.png'),
+  ],
+});
+db.exec("DELETE FROM goals; DELETE FROM app_settings WHERE key IN ('month_start_day','monthly_spending_limit','auto_backup_dir','auto_backup_date'); UPDATE accounts SET opening_balance = 0");
 for (const t of ['notif_captures', 'notif_sources', 'transactions']) db.exec(`DELETE FROM ${t}`);
 db.exec("DELETE FROM accounts WHERE id <> 'acc_cash'");
 db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key IN ('quick_panel_enabled','evening_summary_enabled','hidden_favorites') OR key = 'last_account_id'");

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useApp, useData } from '../state/AppContext';
 import NotifListener from '../../modules/notif-listener';
 import { Button, Card, IconButton, Input, Row, Txt } from '../ui/components';
@@ -13,6 +14,7 @@ const EMPTY: QuickPlan = { items: [], error: null };
 
 /** "kopi 25rb" -> preview -> saved. The preview is always shown, so nothing is recorded unseen. */
 export function QuickEntry() {
+  const nav = useNavigation<any>();
   const { repo, colors: c, dataVersion, notifyDataChanged, settings, voiceDraft, setVoiceDraft } = useApp();
   const [text, setText] = useState('');
   const [plan, setPlan] = useState<QuickPlan>(EMPTY);
@@ -75,6 +77,7 @@ export function QuickEntry() {
           <Input value={text} onChangeText={(t) => { setText(t); if (t) setSaved(null); else setSpoken(false); }} placeholder="Catat cepat: kopi 25rb, parkir 2rb" accessibilityLabel="Catat cepat" multiline maxLength={400} />
         </View>
         {NotifListener ? <IconButton icon="mic" label={spoken && text ? 'Ulangi dengan suara' : 'Catat pakai suara'} onPress={listen} color="#FFFFFF" bg={c.accent} /> : null}
+        {NotifListener ? <IconButton icon="receipt-outline" label="Foto struk" onPress={() => nav.navigate('TxForm', { type: 'expense', scan: true })} color={c.primary} bg={c.primarySoft} /> : null}
       </Row>
       {text.trim() && fresh ? (
         <View style={{ marginTop: space.md }}>
@@ -89,7 +92,7 @@ export function QuickEntry() {
               {i.similar ? <Txt v="small" color={c.warning}>Mungkin sudah tercatat: {i.similar}</Txt> : null}
             </View>
           ))}
-          {plan.items.length > 1 && plan.items.every((i) => i.input.type === 'expense') ? <Row style={{ justifyContent: 'space-between', marginBottom: space.sm }}><Txt v="small">Total</Txt><Txt v="smallStrong">{formatRupiah(plan.items.reduce((s, i) => s + i.input.amount, 0))}</Txt></Row> : null}
+          {plan.items.length > 1 && plan.items.every((i) => i.input.type === 'expense' || i.input.title.startsWith('Patungan ')) ? <Row style={{ justifyContent: 'space-between', marginBottom: space.sm }}><Txt v="small">Total</Txt><Txt v="smallStrong">{formatRupiah(plan.items.reduce((s, i) => s + i.input.amount, 0))}</Txt></Row> : null}
           {plan.items.length ? <Button title={plan.items.length > 1 ? `Catat ${plan.items.length} transaksi` : 'Catat'} icon="checkmark" loading={busy} onPress={save} /> : null}
         </View>
       ) : null}

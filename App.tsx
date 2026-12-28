@@ -15,6 +15,10 @@ import { AppProvider, readSettings, useApp, type AppSettings } from './src/state
 import { syncReminders } from './src/services/notifications';
 import { uuid } from './src/services/platform';
 import { processPending, syncCaptureConfig } from './src/services/notifCapture';
+import { runAutoBackup } from './src/services/autoBackup';
+import { backupFolder } from './src/services/files';
+import { DebtScreen } from './src/screens/DebtScreen';
+import { GoalsScreen } from './src/screens/GoalsScreen';
 import { bestHeard } from './src/services/quickEntry';
 import { syncPanel, updateSnapshot } from './src/services/panel';
 import NotifListener from './modules/notif-listener';
@@ -90,6 +94,9 @@ function Root() {
       console.warn('importNotifications failed', e);
     }
   }, [repo, notifyDataChanged]);
+  const backUp = useCallback(async () => {
+    if ((await runAutoBackup(repo, backupFolder)) !== 'skipped') notifyDataChanged();
+  }, [repo, notifyDataChanged]);
   // Text from the microphone button is shown on the dashboard, never recorded unseen.
   const showVoiceDraft = useCallback(async () => {
     try {
@@ -101,7 +108,7 @@ function Root() {
       console.warn('showVoiceDraft failed', e);
     }
   }, [repo, navRef, setVoiceDraft]);
-  useEffect(() => { showVoiceDraft(); importNotifications(); }, [showVoiceDraft, importNotifications]);
+  useEffect(() => { showVoiceDraft(); importNotifications().then(backUp); }, [showVoiceDraft, importNotifications, backUp]);
   // Numbers for the evening summary, which is shown while the app is closed.
   useEffect(() => { updateSnapshot(repo, NotifListener, settings.lockEnabled).catch(() => undefined); }, [repo, dataVersion, settings.lockEnabled]);
 
@@ -116,10 +123,11 @@ function Root() {
         const created = await repo.materializeDue().catch(() => 0);
         if (created > 0) { notifyDataChanged(); syncReminders(repo); }
         await importNotifications();
+        await backUp();
       }
     });
     return () => sub.remove();
-  }, [settings.lockEnabled, repo, notifyDataChanged, importNotifications, showVoiceDraft]);
+  }, [settings.lockEnabled, repo, notifyDataChanged, importNotifications, showVoiceDraft, backUp]);
 
   const navTheme = c.mode === 'dark'
     ? { ...DarkTheme, colors: { ...DarkTheme.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.accent } }
@@ -142,6 +150,8 @@ function Root() {
         <Stack.Screen name="CategoryForm" component={CategoryFormScreen} options={{ title: 'Kategori' }} />
         <Stack.Screen name="Recurring" component={RecurringScreen} options={{ title: 'Transaksi berulang' }} />
         <Stack.Screen name="RecurringForm" component={RecurringFormScreen} options={{ title: 'Transaksi berulang' }} />
+        <Stack.Screen name="Debts" component={DebtScreen} options={{ title: 'Utang & patungan' }} />
+        <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: 'Target tabungan' }} />
         <Stack.Screen name="NotifCapture" component={NotifCaptureScreen} options={{ title: 'Catat otomatis' }} />
         <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup & data' }} />
         <Stack.Screen name="ImportCsv" component={ImportCsvScreen} options={{ title: 'Impor CSV' }} />
