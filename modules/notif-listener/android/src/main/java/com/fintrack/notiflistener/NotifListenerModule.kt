@@ -38,6 +38,21 @@ class NotifListenerModule : Module() {
 
     AsyncFunction("removePending") { ids: List<String> -> NotifStore.remove(context, ids) }
 
+    AsyncFunction("setQuickPanel") { enabled: Boolean ->
+      NotifStore.setFlag(context, NotifStore.PANEL, enabled)
+      // Showing it again also clears "waiting" once the app has read the queue.
+      if (enabled) QuickPanel.show(context) else QuickPanel.hide(context)
+    }
+
+    AsyncFunction("setEveningSummary") { enabled: Boolean ->
+      NotifStore.setFlag(context, NotifStore.SUMMARY, enabled)
+      EveningSummary.schedule(context)
+    }
+
+    AsyncFunction("setSnapshot") { date: String, spent: Double, count: Int, review: Int ->
+      NotifStore.setSnapshot(context, EveningSummary.Snapshot(date, spent.toLong(), count, review))
+    }
+
     AsyncFunction("clearPending") { NotifStore.clear(context) }
 
     AsyncFunction("listApps") { listApps(context) }

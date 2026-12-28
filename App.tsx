@@ -15,6 +15,7 @@ import { AppProvider, readSettings, useApp, type AppSettings } from './src/state
 import { syncReminders } from './src/services/notifications';
 import { uuid } from './src/services/platform';
 import { processPending, syncCaptureConfig } from './src/services/notifCapture';
+import { syncPanel, updateSnapshot } from './src/services/panel';
 import NotifListener from './modules/notif-listener';
 import { light } from './src/ui/theme';
 import type { RootStackParamList, TabParamList } from './src/navigation/types';
@@ -72,7 +73,7 @@ function Tabs() {
 }
 
 function Root() {
-  const { colors: c, repo, settings, notifyDataChanged } = useApp();
+  const { colors: c, repo, settings, dataVersion, notifyDataChanged } = useApp();
   const [locked, setLocked] = useState(settings.lockEnabled);
   const bgAt = useRef<number | null>(null);
 
@@ -81,12 +82,15 @@ function Root() {
     try {
       await syncCaptureConfig(repo, NotifListener);
       const r = await processPending(repo, NotifListener);
+      await syncPanel(repo, NotifListener);
       if (r.recorded + r.review > 0) notifyDataChanged();
     } catch (e) {
       console.warn('importNotifications failed', e);
     }
   }, [repo, notifyDataChanged]);
   useEffect(() => { importNotifications(); }, [importNotifications]);
+  // Numbers for the evening summary, which is shown while the app is closed.
+  useEffect(() => { updateSnapshot(repo, NotifListener, settings.lockEnabled).catch(() => undefined); }, [repo, dataVersion, settings.lockEnabled]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (s) => {

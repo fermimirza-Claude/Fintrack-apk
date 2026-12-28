@@ -64,7 +64,7 @@ export default function DashboardScreen() {
                     <IconBadge icon="notifications-outline" color={c.warning} size={36} />
                     <View style={{ flex: 1 }}>
                       <Txt v="bodyStrong">{review.data} transaksi perlu dicek</Txt>
-                      <Txt v="small">Dari notifikasi bank atau e-wallet, belum masuk catatan</Txt>
+                      <Txt v="small">Belum masuk catatan. Ketuk untuk memeriksa</Txt>
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={c.textFaint} />
                   </Row>

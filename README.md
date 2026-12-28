@@ -85,6 +85,12 @@ Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (p
 ### Catat cepat
 Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
 
+### Bantu mencatat (1.2.0)
+- **Catat dari panel notifikasi** (Pengaturan → Bantu mencatat): notifikasi tetap dengan kolom balasan. Tulis "kopi 25rb", kirim; catatan masuk dengan jam saat ditulis ketika FinTrack dibuka. Ada tombol Batalkan.
+- **Favorit**: pembelian yang Anda catat sendiri minimal dua kali dalam 90 hari muncul sebagai tombol di Dashboard. Tekan lama untuk menyembunyikan.
+- **Cocokkan saldo** (Akun): isi saldo sebenarnya, selisihnya dicatat sebagai transaksi bertag `penyesuaian`.
+- **Ringkasan malam** sekitar jam 21.00 WIB. Nominal disembunyikan bila PIN aktif.
+
 ### Keterbatasan yang diketahui
 - Pembaca notifikasi diuji dengan contoh teks buatan dan contoh dari proyek terbuka, belum dengan notifikasi asli tiap bank. Gunakan **Coba baca teks** untuk memeriksa format bank Anda.
 - APK belum diuji langsung di perangkat Android fisik (lihat bagian Testing).
@@ -127,10 +133,10 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 ## 4. Testing
 
 ```bash
-npm test            # 37 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
+npm test            # 43 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil v1.1.0: **37/37 lulus**, mencakup skenario brief:
+Hasil v1.2.0: **43/43 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

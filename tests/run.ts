@@ -17,6 +17,7 @@ import { loadDemoData } from '../src/services/demo';
 import { openNodeDb } from './nodeDb';
 import { registerNotifTests } from './notif';
 import { registerQuickTests } from './quick';
+import { register12Tests } from './helpers';
 
 // Freeze "now" at 23 Oct 2026 10:00 WIB (03:00 UTC)
 setClock(() => Date.UTC(2026, 9, 23, 3, 0, 0));
@@ -413,6 +414,7 @@ test('Migrasi v1 → v3: data lama tetap utuh', async () => {
 
 registerNotifTests(test, fresh);
 registerQuickTests(test, fresh);
+register12Tests(test, fresh);
 
 (async () => {
   let pass = 0;

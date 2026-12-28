@@ -33,6 +33,19 @@ object NotifStore {
     e.apply()
   }
 
+  const val PANEL = "quick_panel"
+  const val SUMMARY = "evening_summary"
+
+  fun flag(c: Context, name: String): Boolean = prefs(c).getBoolean(name, false)
+  fun setFlag(c: Context, name: String, on: Boolean) { prefs(c).edit().putBoolean(name, on).apply() }
+
+  fun snapshot(c: Context): EveningSummary.Snapshot = prefs(c).let {
+    EveningSummary.Snapshot(it.getString("day", "") ?: "", it.getLong("day_spent", 0L), it.getInt("day_count", 0), it.getInt("day_review", 0))
+  }
+  fun setSnapshot(c: Context, s: EveningSummary.Snapshot) {
+    prefs(c).edit().putString("day", s.date).putLong("day_spent", s.spent).putInt("day_count", s.count).putInt("day_review", s.review).apply()
+  }
+
   // noBackupFilesDir: the raw queue is never uploaded by Android's cloud backup.
   private fun file(c: Context) = File(c.noBackupFilesDir, "notif_queue.jsonl")
 
@@ -49,7 +62,8 @@ object NotifStore {
     if (!tmp.renameTo(f)) { f.writeText(tmp.readText()); tmp.delete() }
   }
 
-  fun enqueue(c: Context, pkg: String, title: String, text: String, postedAt: Long) = synchronized(lock) {
+  /** Returns the id of the new entry, or null when the same one is already queued. */
+  fun enqueue(c: Context, pkg: String, title: String, text: String, postedAt: Long): String? = synchronized(lock) {
     val lines = readLines(c)
     // Apps often re-post an unchanged notification; an identical one is queued once.
     val duplicate = lines.any {
@@ -57,11 +71,13 @@ object NotifStore {
       o != null && o.optString("package") == pkg && o.optString("title") == title &&
         o.optString("text") == text && o.optLong("postedAt") == postedAt
     }
-    if (!duplicate) {
+    if (duplicate) null else {
+      val id = UUID.randomUUID().toString()
       val o = JSONObject()
-        .put("id", UUID.randomUUID().toString()).put("package", pkg).put("title", title)
+        .put("id", id).put("package", pkg).put("title", title)
         .put("text", text).put("postedAt", postedAt)
       writeLines(c, (lines + o.toString()).takeLast(MAX_QUEUE))
+      id
     }
   }
 
@@ -77,9 +93,13 @@ object NotifStore {
     }
   }
 
-  fun remove(c: Context, ids: List<String>) = synchronized(lock) {
+  /** Returns how many entries were removed. */
+  fun remove(c: Context, ids: List<String>): Int = synchronized(lock) {
     val drop = ids.toSet()
-    writeLines(c, readLines(c).filter { val o = parse(it); o != null && o.optString("id") !in drop })
+    val lines = readLines(c)
+    val keep = lines.filter { val o = parse(it); o != null && o.optString("id") !in drop }
+    if (keep.size != lines.size) writeLines(c, keep)
+    lines.size - keep.size
   }
 
   fun clear(c: Context) = synchronized(lock) { writeLines(c, emptyList()) }

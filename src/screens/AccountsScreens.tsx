@@ -7,11 +7,13 @@ import { ValidationError } from '../db/repo';
 import { ACCOUNT_COLORS } from '../db/seed';
 import { formatAmountTyping, formatRupiah, parseRupiahInput } from '../domain/money';
 import { ACCOUNT_TYPE_ICON, ACCOUNT_TYPE_LABEL, type AccountType } from '../domain/types';
+import { ReconcileSheet } from './ReconcileSheet';
 import type { RootScreen } from '../navigation/types';
 import { space } from '../ui/theme';
 
 export function AccountsScreen({ navigation }: RootScreen<'Accounts'>) {
   const { colors: c } = useApp();
+  const [checking, setChecking] = useState<string | null>(null);
   const data = useData((r) => r.accountsWithBalance());
   const list = data.data ?? [];
   const active = list.filter((a) => a.isActive);
@@ -28,19 +30,22 @@ export function AccountsScreen({ navigation }: RootScreen<'Accounts'>) {
           </Card>
           <Button title="Tambah akun" icon="add" onPress={() => navigation.navigate('AccountForm')} style={{ marginBottom: space.md }} />
           {list.length === 0 ? <EmptyState icon="wallet-outline" title="Belum ada akun" /> : null}
-          {active.map((a) => <AccountCard key={a.id} a={a} onPress={() => navigation.navigate('AccountForm', { id: a.id })} onHistory={() => navigation.navigate('TxFiltered', { title: a.name, accountId: a.id })} />)}
+          {active.map((a) => <AccountCard key={a.id} a={a} onReconcile={() => setChecking(a.id)} onPress={() => navigation.navigate('AccountForm', { id: a.id })} onHistory={() => navigation.navigate('TxFiltered', { title: a.name, accountId: a.id })} />)}
           {inactive.length ? <SectionHeader title="Nonaktif" subtitle="Tidak muncul saat mencatat transaksi baru" /> : null}
           {inactive.map((a) => <AccountCard key={a.id} a={a} onPress={() => navigation.navigate('AccountForm', { id: a.id })} onHistory={() => navigation.navigate('TxFiltered', { title: a.name, accountId: a.id })} />)}
+          <ReconcileSheet accountId={checking} onClose={() => setChecking(null)} />
         </>
       )}
     </Screen>
   );
 }
 
-function AccountCard({ a, onPress, onHistory }: { a: { name: string; type: AccountType; balance: number; color: string; isActive: boolean }; onPress: () => void; onHistory: () => void }) {
+function AccountCard({ a, onPress, onHistory, onReconcile }: { a: { name: string; type: AccountType; balance: number; color: string; isActive: boolean }; onPress: () => void; onHistory: () => void; onReconcile?: () => void }) {
   const { colors: c } = useApp();
   return (
-    <Card onPress={onPress} style={{ opacity: a.isActive ? 1 : 0.6 }}>
+    <Card style={{ opacity: a.isActive ? 1 : 0.6 }}>
+      {/* Only the top part opens the account; the links below must not trigger it as well. */}
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Ubah akun ${a.name}`}>
       <Row>
         <IconBadge icon={ACCOUNT_TYPE_ICON[a.type]} color={a.color} size={42} />
         <View style={{ flex: 1 }}>
@@ -49,8 +54,12 @@ function AccountCard({ a, onPress, onHistory }: { a: { name: string; type: Accou
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Txt v="bodyStrong" color={a.balance < 0 ? c.expense : c.text}>{formatRupiah(a.balance)}</Txt>
-          <Pressable onPress={onHistory} hitSlop={8}><Txt v="tiny" color={c.accent}>Riwayat</Txt></Pressable>
         </View>
+      </Row>
+      </Pressable>
+      <Row gap={20} style={{ marginTop: space.sm, justifyContent: 'flex-end' }}>
+        {onReconcile ? <Pressable onPress={onReconcile} hitSlop={10}><Txt v="smallStrong" color={c.accent}>Cocokkan saldo</Txt></Pressable> : null}
+        <Pressable onPress={onHistory} hitSlop={10}><Txt v="smallStrong" color={c.accent}>Riwayat</Txt></Pressable>
       </Row>
       {a.type === 'credit_card' && a.balance < 0 ? <Txt v="tiny" style={{ marginTop: 6 }}>Tagihan terutang {formatRupiah(-a.balance)}</Txt> : null}
     </Card>

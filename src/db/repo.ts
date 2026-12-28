@@ -116,6 +116,8 @@ export function budgetStatusOf(spent: number, limit: number): 'safe' | 'warning'
   return 'safe';
 }
 
+export interface Favorite { key: string; title: string; amount: number; accountId: string; categoryId: string }
+
 export class Repo {
   constructor(private db: Db) {}
 
@@ -873,6 +875,31 @@ export class Repo {
       `SELECT t.* FROM notif_captures c JOIN transactions t ON t.id = c.tx_id
        WHERE LOWER(c.merchant) = LOWER(?) ORDER BY t.updated_at DESC, c.posted_at DESC LIMIT 1`, [merchant]);
     return r ? mapTx(r) : null;
+  }
+
+  /**
+   * Purchases repeated by hand in the last `days`: same name, amount and account at least twice.
+   * Leaves out what is recorded by itself (notifications, schedules), since a button would double it.
+   */
+  async favorites(limit = 6, days = 90): Promise<Favorite[]> {
+    const rows = await this.db.all<Row>(
+      `SELECT t.title, t.amount, t.account_id, COUNT(*) AS n, MAX(t.date || t.time) AS last,
+              (SELECT x.category_id FROM transactions x WHERE x.type = 'expense' AND x.amount = t.amount AND x.account_id = t.account_id
+                AND LOWER(x.title) = LOWER(t.title) ORDER BY x.date DESC, x.time DESC LIMIT 1) AS category_id
+       FROM transactions t JOIN accounts a ON a.id = t.account_id AND a.is_active = 1
+       WHERE t.type = 'expense' AND t.is_demo = 0 AND t.recurring_id IS NULL AND t.linked_tx_id IS NULL AND t.date >= ?
+         AND (',' || COALESCE(t.tags, '') || ',') NOT LIKE '%,otomatis,%' AND (',' || COALESCE(t.tags, '') || ',') NOT LIKE '%,penyesuaian,%'
+       GROUP BY LOWER(t.title), t.amount, t.account_id HAVING COUNT(*) >= 2
+       ORDER BY n DESC, last DESC LIMIT ?`, [addDays(todayJakarta(), -days), limit + 20]);
+    const cats = new Set((await this.listCategories('expense')).map((c) => c.id));
+    const hidden = new Set<string>(JSON.parse((await this.getSetting('hidden_favorites')) ?? '[]'));
+    return rows.map((r) => ({ key: `${String(r.title).toLowerCase()}|${r.amount}|${r.account_id}`, title: r.title, amount: Number(r.amount), accountId: r.account_id, categoryId: r.category_id }))
+      .filter((f) => cats.has(f.categoryId) && !hidden.has(f.key)).slice(0, limit);
+  }
+
+  async hideFavorite(key: string): Promise<void> {
+    const list: string[] = JSON.parse((await this.getSetting('hidden_favorites')) ?? '[]');
+    await this.setSetting('hidden_favorites', JSON.stringify([...list.filter((k) => k !== key), key].slice(-100)));
   }
 
   /** Category the user last used for this merchant, so one correction teaches the next recording. */

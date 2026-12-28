@@ -146,9 +146,25 @@ await session({
     async (page) => { await page.waitForTimeout(500); results.push(`quick_undone=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE title IN ('Nasi goreng','Bensin')", []).n === 0}`); },
   ],
 });
+// 1d) 1.2.0: panel notes, favourites, balance check, settings
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'v12',
+  notif: { granted: true, config: null, queue: [0, 1, 2].flatMap((d) => [{ id: `p${d}`, packageName: '@quick', title: '', text: d === 2 ? 'kopi 25rb' : 'kopi 25rb, parkir 2rb', postedAt: Date.UTC(2026, 9, 21 + d, 1, 0) }]) },
+  steps: [
+    async (page) => { await page.waitForTimeout(700); results.push(`panel_recorded=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE tags = 'panel'", []).n}`); },
+    shot('43_favorit.png'), async (page) => { await page.getByLabel('Catat Kopi Rp25.000').click(); await page.waitForTimeout(600); }, shot('44_favorit_tercatat.png'),
+    async (page) => { results.push(`favorite_saved=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE LOWER(title) = 'kopi'", []).n}`); },
+    tapText('Batalkan'), tapLabel('Pengaturan'), scrollMain(300), shot('45_bantu_mencatat.png'),
+    async (page) => { await page.getByRole('switch').nth(0).click(); await page.waitForTimeout(400); await page.getByRole('switch').nth(1).click(); await page.waitForTimeout(400);
+      results.push(`panel_switches=${await page.evaluate(() => JSON.stringify([window.__notif.panel, window.__notif.summary, window.__notif.snapshot]))}`); },
+    scrollMain(-2000), tapText('Akun'), shot('46_akun.png'),
+    async (page) => { await page.getByText('Cocokkan saldo').first().click(); await page.waitForTimeout(500); await page.getByLabel('Saldo sebenarnya').fill('50000'); await page.waitForTimeout(300); }, shot('47_cocokkan.png'),
+    tapText('Catat selisih'), async (page) => { await page.waitForTimeout(500); results.push(`adjusted=${dbCall('first', "SELECT COUNT(*) AS n FROM transactions WHERE tags = 'penyesuaian'", []).n}`); },
+  ],
+});
 for (const t of ['notif_captures', 'notif_sources', 'transactions']) db.exec(`DELETE FROM ${t}`);
 db.exec("DELETE FROM accounts WHERE id <> 'acc_cash'");
-db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key = 'last_account_id'");
+db.exec("DELETE FROM app_settings WHERE key LIKE 'notif%' OR key IN ('quick_panel_enabled','evening_summary_enabled','hidden_favorites') OR key = 'last_account_id'");
 
 // 2) Full flow with demo data (390×844)
 await session({

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
-import { useApp } from '../state/AppContext';
+import { Alert, Pressable, View } from 'react-native';
+import { useApp, useData } from '../state/AppContext';
 import { Button, Card, Input, Row, Txt } from '../ui/components';
-import { formatRupiah } from '../domain/money';
+import type { Favorite } from '../db/repo';
+import { formatRupiah, shortAmount } from '../domain/money';
 import { relativeDayLabel, todayJakarta } from '../domain/dates';
-import { planQuick, saveQuick, type QuickPlan } from '../services/quickEntry';
-import { space } from '../ui/theme';
+import { planQuick, saveFavorite, saveQuick, type QuickPlan } from '../services/quickEntry';
+import { radius, space } from '../ui/theme';
 
 const EMPTY: QuickPlan = { items: [], error: null };
 
@@ -17,6 +18,7 @@ export function QuickEntry() {
   const [planned, setPlanned] = useState('');
   const [saved, setSaved] = useState<{ ids: string[]; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const favorites = useData((r) => r.favorites()).data ?? [];
 
   useEffect(() => {
     let live = true;
@@ -36,6 +38,20 @@ export function QuickEntry() {
       notifyDataChanged();
     } catch (e: any) { Alert.alert('Gagal mencatat', e?.message ?? String(e)); } finally { setBusy(false); }
   };
+  const tapFavorite = async (f: Favorite) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const id = await saveFavorite(repo, f);
+      setSaved({ ids: [id], label: `${f.title} ${formatRupiah(f.amount)}` });
+      notifyDataChanged();
+    } catch (e: any) { Alert.alert('Gagal mencatat', e?.message ?? String(e)); } finally { setBusy(false); }
+  };
+  const hide = (f: Favorite) =>
+    Alert.alert(`Sembunyikan “${f.title} ${shortAmount(f.amount)}”?`, 'Tombolnya tidak muncul lagi. Transaksi yang sudah tercatat tidak berubah.', [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Sembunyikan', onPress: async () => { await repo.hideFavorite(f.key); notifyDataChanged(); } },
+    ]);
   const undo = async () => {
     for (const id of saved?.ids ?? []) await repo.deleteTransaction(id);
     setSaved(null);
@@ -59,6 +75,17 @@ export function QuickEntry() {
             </View>
           ))}
           {plan.items.length ? <Button title={plan.items.length > 1 ? `Catat ${plan.items.length} transaksi` : 'Catat'} icon="checkmark" loading={busy} onPress={save} /> : null}
+        </View>
+      ) : null}
+      {favorites.length && !text ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md }}>
+          {favorites.map((f) => (
+            <Pressable key={f.key} onPress={() => tapFavorite(f)} onLongPress={() => hide(f)} disabled={busy} accessibilityRole="button"
+              accessibilityLabel={`Catat ${f.title} ${formatRupiah(f.amount)}`} accessibilityHint="Tekan lama untuk menyembunyikan"
+              style={({ pressed }) => ({ backgroundColor: c.primarySoft, borderRadius: radius.pill, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center', opacity: pressed ? 0.6 : 1, maxWidth: '100%' })}>
+              <Txt v="smallStrong" color={c.primary} numberOfLines={1}>{f.title} {shortAmount(f.amount)}</Txt>
+            </Pressable>
+          ))}
         </View>
       ) : null}
       {saved && !text ? (

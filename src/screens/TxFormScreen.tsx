@@ -10,7 +10,7 @@ import { DateField, TimeField } from '../ui/DateField';
 import { ValidationError } from '../db/repo';
 import { formatAmountTyping, formatRupiah, parseRupiahInput } from '../domain/money';
 import { nowTimeJakarta, todayJakarta } from '../domain/dates';
-import { proposeTransaction } from '../services/notifCapture';
+import { captureAccountId, proposeTransaction } from '../services/notifCapture';
 import type { Account, Category, NotifCapture, PaymentMethod, TxType } from '../domain/types';
 import { PAYMENT_METHOD_LABEL } from '../domain/types';
 import { deleteReceipt, pickReceipt } from '../services/files';
@@ -66,9 +66,8 @@ export default function TxFormScreen({ route, navigation }: RootScreen<'TxForm'>
       } else if (captureId) {
         const cap = await repo.getCapture(captureId);
         if (!cap) { Alert.alert('Notifikasi tidak ditemukan'); navigation.goBack(); return; }
-        const source = (await repo.listNotifSources()).find((s) => s.packageName === cap.packageName);
-        const { input: v } = await proposeTransaction(repo, cap, `${cap.title}\n${cap.body}`, source?.accountId ?? null, cap.postedAt);
-        setCapture(cap); setType(v.type); setAmount(formatAmountTyping(String(v.amount))); setTitle(v.title); setCategoryId(v.categoryId);
+        const { input: v } = await proposeTransaction(repo, cap, `${cap.title}\n${cap.body}`, await captureAccountId(repo, cap.packageName), cap.postedAt);
+        setCapture(cap); setType(v.type); setAmount(v.amount ? formatAmountTyping(String(v.amount)) : ''); setTitle(v.title); setCategoryId(v.categoryId);
         setAccountId(v.accountId); setToAccountId(v.toAccountId ?? null); setFee(v.fee ? formatAmountTyping(String(v.fee)) : '');
         setDate(v.date); setTime(v.time); setMethod(v.paymentMethod ?? null); setNote(v.note ?? ''); setTags((v.tags ?? []).join(' '));
       } else {

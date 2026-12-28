@@ -72,3 +72,10 @@ export function ratioPercent(numerator: number, denominator: number): number | n
   if (denominator <= 0) return null;
   return (numerator / denominator) * 100;
 }
+
+/** "25rb", "1,5jt", otherwise "18.500": short enough for a button and still exact. */
+export function shortAmount(n: number): string {
+  if (n >= 1_000_000 && n % 100_000 === 0) return `${String(n / 1_000_000).replace('.', ',')}jt`;
+  if (n >= 1000 && n % 1000 === 0 && n < 1_000_000) return `${n / 1000}rb`;
+  return formatRupiah(n).replace('Rp', '');
+}

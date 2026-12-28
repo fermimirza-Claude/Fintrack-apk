@@ -1,5 +1,7 @@
 /** Connects the native notification queue, the text parser and the repository. */
 import { ValidationError, type Repo } from '../db/repo';
+import { findAmounts } from '../domain/quickEntry';
+import { PANEL_TAG, planQuick, usualAccount } from './quickEntry';
 import { formatRupiah } from '../domain/money';
 import type { NewTransactionInput, NotifCapture, PaymentMethod } from '../domain/types';
 import { jakartaDateTime, nowIso, todayJakarta } from '../domain/dates';
@@ -8,6 +10,8 @@ import { guessCategoryId, isOtpText, maskSensitive, matchTopupAccount, parseNoti
 export const ENABLED_KEY = 'notif_capture_enabled';
 /** Transactions recorded automatically carry this tag, so they can be searched. */
 export const AUTO_TAG = 'otomatis';
+/** Queue source of notes typed in the notification panel. Same as QuickPanel.SOURCE. */
+export const QUICK_SOURCE = '@quick';
 const REPOST_MS = 2 * 60_000;
 const DUPLICATE_MINUTES = 5;
 const KEEP_MS = 30 * 86_400_000;
@@ -88,6 +92,34 @@ const sameName = (a: string, b: string) => {
   return own.length > 0 && own.join('').length >= 4 && own.every((w) => words(a).includes(w));
 };
 
+/** A panel note may hold several items; each is stored on its own, so a crash halfway repeats nothing. */
+async function handleQuick(repo: Repo, n: RawNotif): Promise<CaptureResult> {
+  const out: CaptureResult = { recorded: 0, review: 0 };
+  const base = { packageName: QUICK_SOURCE, appLabel: 'Panel notifikasi', title: '', body: n.text, postedAt: n.postedAt, fee: 0, method: null, template: null };
+  const plan = await planQuick(repo, n.text, n.postedAt);
+  if (plan.error || !plan.items.length) {
+    // Never lose what was typed: the user finishes it in the form.
+    const row = { ...base, kind: 'payment' as const, amount: findAmounts(n.text)[0]?.value ?? 0, merchant: null, status: 'review' as const, reason: plan.error ?? 'Belum terbaca' };
+    if (await repo.addCapture(row, `${QUICK_SOURCE}|${n.id}`, null)) out.review++;
+    return out;
+  }
+  for (const [i, item] of plan.items.entries()) {
+    const type = item.input.type;
+    const similar = type !== 'transfer' && item.similar;
+    const status = similar ? 'review' as const : 'recorded' as const;
+    const row = { ...base, kind: type === 'income' ? 'incoming' as const : type === 'transfer' ? 'transfer_out' as const : 'payment' as const,
+      amount: item.input.amount, merchant: item.input.title, status, reason: similar ? `Mungkin sudah tercatat: ${item.similar}` : null };
+    if (await repo.addCapture(row, `${QUICK_SOURCE}|${n.id}|${i}`, similar ? null : { ...item.input, tags: [PANEL_TAG] })) out[status]++;
+  }
+  return out;
+}
+
+/** Account a capture belongs to: the one chosen for its app, or the usual one for panel notes. */
+export async function captureAccountId(repo: Repo, packageName: string): Promise<string | null> {
+  if (packageName === QUICK_SOURCE) return (await usualAccount(repo))?.id ?? null;
+  return (await repo.listNotifSources()).find((s) => s.packageName === packageName)?.accountId ?? null;
+}
+
 async function handleOne(repo: Repo, n: RawNotif): Promise<NotifCapture['status'] | null> {
   const source = (await repo.listNotifSources()).find((s) => s.packageName === n.packageName);
   // App was removed from the list meanwhile, or a one-time code slipped through: store nothing.
@@ -144,8 +176,7 @@ async function handleOne(repo: Repo, n: RawNotif): Promise<NotifCapture['status'
 
 /** One-tap approval from the review list. False when something is still missing and the form is needed. */
 export async function approveCapture(repo: Repo, cap: NotifCapture): Promise<boolean> {
-  const source = (await repo.listNotifSources()).find((s) => s.packageName === cap.packageName);
-  const prop = await proposeTransaction(repo, cap, `${cap.title}\n${cap.body}`, source?.accountId ?? null, cap.postedAt);
+  const prop = await proposeTransaction(repo, cap, `${cap.title}\n${cap.body}`, await captureAccountId(repo, cap.packageName), cap.postedAt);
   if (prop.issue || cap.amount <= 0) return false;
   await repo.recordCapture(cap.id, prop.input as NewTransactionInput);
   return true;
@@ -160,9 +191,15 @@ export function processPending(repo: Repo, native: NotifNative | null): Promise<
   if (!running) {
     running = (async () => {
       const out: CaptureResult = { recorded: 0, review: 0 };
-      if (!(await isCaptureEnabled(repo))) return out;
-      const queue = (await native.getPending()).sort((a, b) => a.postedAt - b.postedAt);
+      const enabled = await isCaptureEnabled(repo);
+      const queue = (await native.getPending()).filter((n) => enabled || n.packageName === QUICK_SOURCE).sort((a, b) => a.postedAt - b.postedAt);
       for (const n of queue) {
+        if (n.packageName === QUICK_SOURCE) {
+          const r = await handleQuick(repo, n);
+          await native.removePending([n.id]);
+          out.recorded += r.recorded; out.review += r.review;
+          continue;
+        }
         const status = await handleOne(repo, n);
         // Removed only after it is safely in the database; a crash in between is caught by the fingerprint.
         await native.removePending([n.id]);

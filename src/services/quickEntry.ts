@@ -1,7 +1,7 @@
 /** Turns typed notes into ready-to-save transactions, shown to the user before anything is stored. */
-import type { Repo } from '../db/repo';
-import type { NewTransactionInput } from '../domain/types';
-import { nowTimeJakarta, todayJakarta } from '../domain/dates';
+import type { Favorite, Repo } from '../db/repo';
+import type { Account, NewTransactionInput } from '../domain/types';
+import { jakartaDateTime, nowTimeJakarta, todayJakarta } from '../domain/dates';
 import { guessWordCategoryId } from '../domain/notifParser';
 import { parseQuick } from '../domain/quickEntry';
 
@@ -18,16 +18,26 @@ export type QuickPlan = { items: QuickPlanItem[]; error: string | null };
 const DUPLICATE_MINUTES = 60;
 const minutes = (t: string) => parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3), 10);
 
-export async function planQuick(repo: Repo, text: string): Promise<QuickPlan> {
+/** Notes typed in the notification panel carry this tag. */
+export const PANEL_TAG = 'panel';
+
+/** Account for entries that name none: the one used last in the form. */
+export async function usualAccount(repo: Repo): Promise<Account | null> {
+  const accounts = await repo.listAccounts(false);
+  const lastId = await repo.getSetting('last_account_id');
+  return accounts.find((a) => a.id === lastId) ?? accounts[0] ?? null;
+}
+
+/** `at`: when the text was written, for notes read later from the panel queue. Default is now. */
+export async function planQuick(repo: Repo, text: string, at?: number): Promise<QuickPlan> {
   if (!text.trim()) return { items: [], error: null };
   const accounts = await repo.listAccounts(false);
-  const parsed = parseQuick(text, accounts, todayJakarta());
+  const written = at === undefined ? { date: todayJakarta(), time: nowTimeJakarta() } : jakartaDateTime(at);
+  const parsed = parseQuick(text, accounts, written.date);
   if (!parsed.items) return { items: [], error: parsed.error };
-  // Same default as the full form: the account used last.
-  const lastId = await repo.getSetting('last_account_id');
-  const usual = accounts.find((a) => a.id === lastId) ?? accounts[0];
+  const usual = await usualAccount(repo);
   if (!usual) return { items: [], error: 'Belum ada akun aktif.' };
-  const time = nowTimeJakarta();
+  const time = written.time;
   const items: QuickPlanItem[] = [];
   for (const q of parsed.items) {
     const account = q.account ?? usual;
@@ -43,7 +53,7 @@ export async function planQuick(repo: Repo, text: string): Promise<QuickPlan> {
       categoryId = cat.id; categoryName = cat.name;
     }
     const near = (await repo.listTransactions({ from: q.date, to: q.date }))
-      .find((t) => t.amount === q.amount && t.type === q.type && Math.abs(minutes(t.time) - minutes(time)) <= DUPLICATE_MINUTES);
+      .find((t) => t.amount === q.amount && t.type === q.type && !(at !== undefined && t.tags.includes(PANEL_TAG)) && Math.abs(minutes(t.time) - minutes(time)) <= DUPLICATE_MINUTES);
     items.push({
       accountName: account.name, toAccountName: q.toAccount?.name ?? null, categoryName, similar: near ? `${near.title}, ${near.time}` : null,
       input: { type: q.type, amount: q.amount, title: q.title, categoryId, accountId: account.id, toAccountId: q.toAccount?.id ?? null, date: q.date, time,
@@ -63,4 +73,11 @@ export async function saveQuick(repo: Repo, items: QuickPlanItem[]): Promise<str
     throw e;
   }
   return ids;
+}
+
+/** One tap on a favourite: the same purchase again, now. */
+export async function saveFavorite(repo: Repo, f: Favorite): Promise<string> {
+  const account = (await repo.listAccounts()).find((a) => a.id === f.accountId);
+  return repo.createTransaction({ type: 'expense', amount: f.amount, title: f.title, categoryId: f.categoryId, accountId: f.accountId, date: todayJakarta(), time: nowTimeJakarta(),
+    paymentMethod: account?.type === 'cash' ? 'cash' : null });
 }

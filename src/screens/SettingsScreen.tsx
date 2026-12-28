@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp, useData } from '../state/AppContext';
-import { Button, Card, Field, InfoNote, Input, ListItem, Screen, SectionHeader, Segmented, Sheet, Txt } from '../ui/components';
+import { Button, Card, Field, InfoNote, Input, ListItem, Screen, SectionHeader, Segmented, Sheet, SwitchRow, Txt } from '../ui/components';
 import { loadDemoData } from '../services/demo';
-import { syncReminders } from '../services/notifications';
+import { PANEL_KEY, SUMMARY_KEY, syncPanel } from '../services/panel';
+import { requestNotificationPermission, syncReminders } from '../services/notifications';
 import { syncCaptureConfig } from '../services/notifCapture';
 import NotifListener from '../../modules/notif-listener';
 import { space } from '../ui/theme';
@@ -15,7 +16,20 @@ export default function SettingsScreen() {
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
-  const info = useData(async (r) => ({ hasDemo: await r.hasDemoData(), count: await r.transactionCount(), accounts: (await r.listAccounts()).length, recurring: (await r.listRecurring()).length, review: await r.captureCount('review') }));
+  const info = useData(async (r) => ({ hasDemo: await r.hasDemoData(), count: await r.transactionCount(), accounts: (await r.listAccounts()).length, recurring: (await r.listRecurring()).length, review: await r.captureCount('review'), panel: (await r.getSetting(PANEL_KEY)) === '1', summary: (await r.getSetting(SUMMARY_KEY)) === '1' }));
+
+  const togglePanel = async (key: string, on: boolean) => {
+    try {
+      if (on && !(await requestNotificationPermission())) {
+        Alert.alert('Izin notifikasi diperlukan', 'Aktifkan notifikasi FinTrack di pengaturan HP, lalu coba lagi.', [
+          { text: 'Batal', style: 'cancel' }, { text: 'Buka pengaturan', onPress: () => { NotifListener?.openAppInfo(); } }]);
+        return;
+      }
+      await repo.setSetting(key, on ? '1' : '0');
+      await syncPanel(repo, NotifListener);
+      notifyDataChanged();
+    } catch (e: any) { Alert.alert('Gagal', e?.message ?? String(e)); }
+  };
 
   const toggleDemo = () => {
     if (info.data?.hasDemo) {
@@ -65,6 +79,16 @@ export default function SettingsScreen() {
         <ListItem icon="notifications-outline" title="Catat otomatis dari notifikasi" subtitle={info.data?.review ? `${info.data.review} perlu dicek` : 'QRIS & transfer dari bank atau e-wallet'} onPress={() => nav.navigate('NotifCapture')} last />
       </Card>
 
+      {NotifListener ? (
+        <>
+          <SectionHeader title="Bantu mencatat" />
+          <Card>
+            <SwitchRow label="Catat dari panel notifikasi" hint="Tarik panel atas HP, tulis “kopi 25rb”, kirim. Tanpa membuka aplikasi." value={!!info.data?.panel} onChange={(v) => togglePanel(PANEL_KEY, v)} />
+            <SwitchRow label="Ringkasan malam" hint="Sekitar jam 21.00 WIB: pengeluaran hari ini dan yang perlu dicek" value={!!info.data?.summary} onChange={(v) => togglePanel(SUMMARY_KEY, v)} />
+          </Card>
+        </>
+      ) : null}
+
       <SectionHeader title="Tampilan" />
       <Card>
         <Field label="Tema">
@@ -89,7 +113,7 @@ export default function SettingsScreen() {
       </Card>
 
       <InfoNote icon="phone-portrait-outline">Semua data FinTrack disimpan secara lokal di perangkat ini (SQLite) dan tidak disinkronkan ke server atau perangkat lain. Gunakan Backup untuk memindahkan data atau mengamankannya.</InfoNote>
-      <Txt v="tiny" center>FinTrack 1.1.0</Txt>
+      <Txt v="tiny" center>FinTrack 1.2.0</Txt>
 
       <Sheet visible={wipeOpen} onClose={() => setWipeOpen(false)} title="Konfirmasi terakhir">
         <Txt v="body" style={{ marginBottom: space.md }}>Ketik <Txt v="bodyStrong" color={c.expense}>HAPUS</Txt> untuk menghapus {info.data?.count ?? 0} transaksi dan seluruh data lain secara permanen.</Txt>
