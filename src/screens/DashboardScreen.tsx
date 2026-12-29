@@ -12,9 +12,10 @@ import {
 } from '../ui/components';
 import { Donut, IncomeExpenseBars, Sparkline } from '../ui/charts';
 import { formatRupiah, formatPercent, shortAmount } from '../domain/money';
-import { formatDate } from '../domain/dates';
+import { formatDate, formatMonth } from '../domain/dates';
 import { QuickEntry } from './QuickEntry';
 import { AskTransferCard } from './AskTransferCard';
+import { recapReady } from '../services/recap';
 import { SafeCard } from './SafeCard';
 import { loadGoals } from '../services/safe';
 import { backupNotice, snoozeBackup } from '../services/autoBackup';
@@ -29,7 +30,7 @@ export default function DashboardScreen() {
   const dash = useData(loadDashboard);
   const chart = useData((r) => loadChart(r, mode), [mode]);
   const review = useData((r) => r.captureCount('review'));
-  const extra = useData(async (r) => ({ people: await r.debtPeople(), goals: await loadGoals(r), backup: await backupNotice(r) }));
+  const extra = useData(async (r) => ({ people: await r.debtPeople(), goals: await loadGoals(r), backup: await backupNotice(r), recap: await recapReady(r) }));
   const x = extra.data;
   const d = dash.data;
 
@@ -97,9 +98,22 @@ export default function DashboardScreen() {
                 </Card>
               ) : null}
 
+              {x?.recap ? (
+                <Card onPress={() => nav.navigate('Recap', { month: x.recap! })}>
+                  <Row>
+                    <IconBadge icon="sparkles-outline" color={c.accent} size={36} />
+                    <View style={{ flex: 1 }}>
+                      <Txt v="bodyStrong">Rekap {formatMonth(x.recap, true)} sudah jadi</Txt>
+                      <Txt v="small">Ketuk untuk melihat dan membagikan</Txt>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={c.textFaint} />
+                  </Row>
+                </Card>
+              ) : null}
+
               <QuickEntry />
 
-              {!d.isEmpty ? <SafeCard s={d.safe} /> : null}
+              {!d.isEmpty || d.safe.money > 0 ? <SafeCard s={d.safe} /> : null}
 
               {/* Hero: total balance */}
               <View style={{ backgroundColor: c.hero, borderRadius: radius.xl, padding: space.xl, marginBottom: space.md }}>

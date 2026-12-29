@@ -110,9 +110,10 @@ export default function SettingsScreen() {
         <ListItem icon="cash-outline" title="Mata uang utama" subtitle="Rupiah (IDR) · format Rp1.250.000" right={<Txt v="smallStrong">IDR</Txt>} last />
       </Card>
 
-      <SectionHeader title="Keamanan" />
+      <SectionHeader title="Keamanan & privasi" />
       <Card>
-        <ListItem icon="lock-closed-outline" title="PIN & biometrik" subtitle={settings.lockEnabled ? `Aktif${settings.biometricEnabled ? ' · sidik jari/wajah' : ''}` : 'Tidak aktif'} onPress={() => nav.navigate('Security')} last />
+        <ListItem icon="lock-closed-outline" title="PIN & biometrik" subtitle={settings.lockEnabled ? `Aktif${settings.biometricEnabled ? ' · sidik jari/wajah' : ''}` : 'Tidak aktif'} onPress={() => nav.navigate('Security')} />
+        <ListItem icon="shield-checkmark-outline" title="Kebijakan privasi" subtitle="Apa yang dibaca, disimpan, dan tidak pernah diminta" onPress={() => nav.navigate('Privacy')} last />
       </Card>
 
       <SectionHeader title="Data" />
@@ -122,8 +123,8 @@ export default function SettingsScreen() {
         <ListItem icon="trash-outline" title="Hapus seluruh data" subtitle="Konfirmasi berlapis" danger onPress={startWipe} last />
       </Card>
 
-      <InfoNote icon="phone-portrait-outline">Semua data FinTrack disimpan secara lokal di perangkat ini (SQLite) dan tidak disinkronkan ke server atau perangkat lain. Gunakan Backup untuk memindahkan data atau mengamankannya.</InfoNote>
-      <Txt v="tiny" center>FinTrack 1.5.0</Txt>
+      <InfoNote icon="phone-portrait-outline">FinTrack tidak punya server. Data disimpan di HP ini, dan bisa ikut tercadang ke akun Google Anda bila pencadangan Android aktif. Gunakan Backup untuk mengamankan atau memindahkannya.</InfoNote>
+      <Txt v="tiny" center>FinTrack 1.6.0</Txt>
 
       <SelectSheet visible={dayOpen} onClose={() => setDayOpen(false)} title="Bulan dimulai tanggal" value={String(settings.monthStartDay)}
         options={Array.from({ length: MAX_START_DAY }, (_, i) => ({ value: String(i + 1), label: `Tanggal ${i + 1}`, subtitle: i === 0 ? 'Seperti kalender biasa' : i + 1 === 25 ? 'Contoh: Oktober = 25 Sep – 24 Okt' : undefined }))}

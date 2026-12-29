@@ -15,6 +15,8 @@ export type RootStackParamList = {
   RecurringForm: { id?: string } | undefined;
   NotifCapture: undefined;
   Backup: undefined;
+  Recap: { month?: string } | undefined;
+  Privacy: undefined;
   ImportCsv: undefined;
   Security: undefined;
   Profile: undefined;

@@ -21,6 +21,7 @@ import { register12Tests } from './helpers';
 import { registerSpokenTests } from './spoken';
 import { register14Tests } from './v14';
 import { registerTransferTests } from './transfers';
+import { register16Tests } from './v16';
 
 // Freeze "now" at 23 Oct 2026 10:00 WIB (03:00 UTC)
 setClock(() => Date.UTC(2026, 9, 23, 3, 0, 0));
@@ -421,6 +422,7 @@ register12Tests(test, fresh);
 registerSpokenTests(test);
 register14Tests(test, fresh);
 registerTransferTests(test, fresh);
+register16Tests(test, fresh);
 
 (async () => {
   let pass = 0;

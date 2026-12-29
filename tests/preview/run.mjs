@@ -105,6 +105,21 @@ const scrollMain = (y) => async (page) => {
   await page.waitForTimeout(300);
 };
 
+// 0) First start: three steps, then back to an empty database for the other flows
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'welcome', notif: { granted: false, config: null, queue: [] },
+  steps: [
+    shot('90_mulai.png'), tapText('Mulai'), tapText('BCA'),
+    async (page) => { await page.getByLabel('Saldo Dompet').fill('300000'); await page.getByLabel('Saldo BCA').fill('4200000'); await page.waitForTimeout(200); }, shot('91_saldo.png'),
+    tapText('Lanjut'), async (page) => { await page.waitForTimeout(500); }, shot('92_izin.png'), scrollMain(600), shot('92b_izin_bawah.png'),
+    tapText('Baca kebijakan privasi'), shot('93_privasi.png'), async (page) => { await page.getByLabel('Tutup').last().click(); await page.waitForTimeout(400); },
+    async (page) => { await page.evaluate(() => { window.__notif.granted = true; }); }, tapLabel('Kembali'), tapText('Lanjut'), async (page) => { await page.waitForTimeout(500); }, tapText('Lanjut'), async (page) => { await page.waitForTimeout(500); }, shot('94_siap.png'),
+    tapText('Buka Dashboard'), async (page) => { await page.waitForTimeout(700); }, shot('95_dashboard_baru.png'),
+    async () => { results.push(`welcome=${dbCall('first', "SELECT (SELECT group_concat(name || opening_balance) FROM accounts) || '|' || (SELECT group_concat(label) FROM notif_sources) || '|' || (SELECT group_concat(key || value) FROM app_settings WHERE key LIKE 'onboard%' OR key = 'notif_capture_enabled') AS n", []).n}`); },
+  ],
+});
+db.exec("DELETE FROM notif_sources; DELETE FROM accounts WHERE id <> 'acc_cash'; UPDATE accounts SET opening_balance = 0; DELETE FROM app_settings WHERE key = 'notif_capture_enabled'");
+
 // 1) Empty state on a small Android screen (360×740)
 await session({ width: 360, height: 740, scheme: 'light', name: 'empty', steps: [shot('01_dashboard_kosong_360.png')] });
 
@@ -281,6 +296,16 @@ await session({
     async (page) => { for (const d of '123456') { await page.getByLabel(d, { exact: true }).click(); } await page.waitForTimeout(400); for (const d of '123456') { await page.getByLabel(d, { exact: true }).click(); } await page.waitForTimeout(1500); },
     async (page) => { const h = dbCall('first', "SELECT value FROM app_settings WHERE key='pin_hash'", []); results.push(`pin_hashed=${!!h && h.value.length === 64 && h.value !== '123456'}`); },
     shot('21_keamanan.png'),
+  ],
+});
+
+// 2b) Monthly recap from the sample data, shared as a real picture
+await session({
+  width: 360, height: 740, scheme: 'light', name: 'recap', steps: [
+    async (page) => { for (const d of '123456') await page.getByLabel(d, { exact: true }).click(); await page.waitForTimeout(1200); },
+    tapLabel('Laporan'), tapText('Rekap bulanan untuk dibagikan'), async (page) => { await page.waitForTimeout(600); }, shot('96_rekap.png'), tapText('Bagikan gambar'), tapLabel('Bulan sebelumnya'),
+    async (page) => { await page.getByRole('switch').first().click(); await page.waitForTimeout(400); }, tapText('Bagikan gambar'),
+    async (page) => { await page.waitForTimeout(800); const f = await page.evaluate(() => Object.entries(window.__files ?? {}).filter(([k]) => k.endsWith('.png'))); for (const [k, v] of f) writeFileSync(path.join(out, path.basename(k)), Buffer.from(v, 'base64')); results.push(`recap_shared=${f.length}`); },
   ],
 });
 

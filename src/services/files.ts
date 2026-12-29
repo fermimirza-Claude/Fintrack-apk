@@ -13,6 +13,13 @@ export async function shareTextFile(filename: string, content: string, mimeType:
   await Sharing.shareAsync(uri, { mimeType, dialogTitle: filename });
 }
 
+/** `png`: base64 without a prefix. */
+export async function shareImage(filename: string, png: string): Promise<void> {
+  const uri = (FileSystem.cacheDirectory ?? '') + filename;
+  await FileSystem.writeAsStringAsync(uri, png.replace(/\s/g, ''), { encoding: FileSystem.EncodingType.Base64 });
+  await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Bagikan rekap' });
+}
+
 export async function sharePdfFromHtml(filename: string, html: string): Promise<void> {
   const { uri } = await Print.printToFileAsync({ html });
   const target = (FileSystem.cacheDirectory ?? '') + filename;

@@ -24,11 +24,12 @@ function Header({ title, canGoBack, onBack, c }: any) {
   );
 }
 
-export function NavigationContainer({ children, theme }: any) {
+export function NavigationContainer({ children, theme, onReady }: any) {
+  useEffect(() => { onReady?.(); }, []);
   (window as any).__navTheme = theme;
   return <>{children}</>;
 }
-export function useNavigationContainerRef() { return useState({ isReady: () => false, navigate: () => undefined })[0]; }
+export function useNavigationContainerRef() { return useState({ isReady: () => false, navigate: (n: string, p?: any) => stackApi?.navigate(n, p) })[0]; }
 export const DefaultTheme = { colors: {} };
 export const DarkTheme = { colors: {} };
 

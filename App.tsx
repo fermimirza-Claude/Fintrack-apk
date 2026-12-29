@@ -17,6 +17,10 @@ import { uuid } from './src/services/platform';
 import { processPending, syncCaptureConfig } from './src/services/notifCapture';
 import { runAutoBackup } from './src/services/autoBackup';
 import { backupFolder } from './src/services/files';
+import { onboardingStep } from './src/services/onboarding';
+import { Onboarding } from './src/screens/Onboarding';
+import { PrivacyScreen } from './src/screens/PrivacyScreen';
+import { RecapScreen } from './src/screens/RecapScreen';
 import { DebtScreen } from './src/screens/DebtScreen';
 import { GoalsScreen } from './src/screens/GoalsScreen';
 import { bestHeard } from './src/services/quickEntry';
@@ -77,11 +81,13 @@ function Tabs() {
   );
 }
 
-function Root() {
+function Root({ firstStep }: { firstStep: number | null }) {
   const { colors: c, repo, settings, dataVersion, notifyDataChanged, setVoiceDraft } = useApp();
   const navRef = useNavigationContainerRef<RootStackParamList>();
   const [locked, setLocked] = useState(settings.lockEnabled);
   const bgAt = useRef<number | null>(null);
+  const [welcome, setWelcome] = useState(firstStep);
+  const openNext = useRef<'restore' | undefined>(undefined);
 
   // Notifications captured in the background become transactions when the app is opened.
   const importNotifications = useCallback(async () => {
@@ -135,9 +141,17 @@ function Root() {
     ? { ...DarkTheme, colors: { ...DarkTheme.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.accent } }
     : { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.primary } };
 
+  if (welcome !== null) {
+    return (
+      <View style={{ flex: 1 }}>
+        <StatusBar style={c.mode === 'dark' ? 'light' : 'dark'} />
+        <Onboarding initialStep={welcome} onDone={(next) => { openNext.current = next; setWelcome(null); importNotifications(); }} />
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1 }}>
-    <NavigationContainer ref={navRef} theme={navTheme}>
+    <NavigationContainer ref={navRef} theme={navTheme} onReady={() => { if (openNext.current === 'restore') { openNext.current = undefined; navRef.navigate('Backup'); } }}>
       <StatusBar style={c.mode === 'dark' ? 'light' : 'dark'} />
       <Stack.Navigator screenOptions={{
         headerStyle: { backgroundColor: c.bg }, headerShadowVisible: false, headerTintColor: c.text,
@@ -156,6 +170,8 @@ function Root() {
         <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: 'Target tabungan' }} />
         <Stack.Screen name="NotifCapture" component={NotifCaptureScreen} options={{ title: 'Catat otomatis' }} />
         <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup & data' }} />
+        <Stack.Screen name="Recap" component={RecapScreen} options={{ title: 'Rekap bulanan' }} />
+        <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ title: 'Privasi' }} />
         <Stack.Screen name="ImportCsv" component={ImportCsvScreen} options={{ title: 'Impor CSV' }} />
         <Stack.Screen name="Security" component={SecurityScreen} options={{ title: 'PIN & biometrik' }} />
         <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil' }} />
@@ -171,7 +187,7 @@ function Root() {
 }
 
 export default function App() {
-  const [boot, setBoot] = useState<{ repo: Repo; settings: AppSettings } | null>(null);
+  const [boot, setBoot] = useState<{ repo: Repo; settings: AppSettings; firstStep: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -184,7 +200,7 @@ export default function App() {
         await repo.ensureSeed();
         await repo.materializeDue();
         const settings = await readSettings(repo);
-        setBoot({ repo, settings });
+        setBoot({ repo, settings, firstStep: await onboardingStep(repo) });
         syncReminders(repo);
       } catch (e: any) {
         setError(e?.message ?? String(e));
@@ -211,7 +227,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AppProvider repo={boot.repo} initialSettings={boot.settings}>
-        <Root />
+        <Root firstStep={boot.firstStep} />
       </AppProvider>
     </SafeAreaProvider>
   );

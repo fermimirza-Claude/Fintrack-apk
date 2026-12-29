@@ -158,6 +158,7 @@ export const Alert = {
     (window as any).__lastAlertButtons = buttons ?? [];
   },
 };
+export const BackHandler = { addEventListener: () => ({ remove: () => undefined }) };
 export const AppState = { addEventListener: () => ({ remove: () => undefined }) };
 export function useColorScheme() { return (window as any).__scheme ?? 'light'; }
 export type StyleProp<T> = any;

@@ -85,6 +85,11 @@ Kode: `modules/notif-listener` (service Android), `src/domain/notifParser.ts` (p
 ### Catat cepat
 Di Dashboard ketik "kopi 25rb" (atau pakai mikrofon di keyboard), cek pratinjaunya, lalu **Catat**. Bisa beberapa sekaligus: "bensin 100rb bca, parkir 2rb". Mengenali akun, tanggal ("kemarin", "tgl 20"), pemasukan ("gaji 5jt"), dan transfer ("top up gopay 100rb dari bca"). Sepenuhnya offline. Kode: `src/domain/quickEntry.ts`, `src/services/quickEntry.ts`.
 
+### Perkenalan, privasi, dan rekap (1.6.0)
+- **Perkenalan** untuk pengguna baru: saldo dan tanggal gajian, lalu pilih aplikasi bank dan beri izin. Bisa dilewati, dicoba dengan data contoh, atau langsung memulihkan backup. Pengguna lama tidak melihatnya.
+- **Kebijakan privasi** ada di Pengaturan dan di [PRIVASI.md](PRIVASI.md); isinya dijaga sama oleh test.
+- **Rekap bulanan** (Laporan): gambar 1080×1920 untuk dibagikan. Nominal mati secara bawaan; nama orang, transfer, dan utang tidak ditampilkan. Pembanding dengan bulan lalu hanya muncul bila bulan itu tercatat lengkap.
+
 ### Tanya tujuan transfer (1.5.0)
 - Setelah notifikasi transfer keluar terbaca, muncul notifikasi "Transfer Rp150.000 ke Istri, untuk apa?" dengan kolom jawaban dan dua jawaban tersering. "sayur" menjadi transaksi "Sayur (Istri)" di kategori yang sesuai.
 - Tidak dijawab pun transfernya tetap tercatat. Pertanyaan yang belum dijawab dalam 3 hari terakhir muncul di Dashboard.
@@ -155,7 +160,7 @@ tests/                      test otomatis (SQLite Node) + smoke test browser
 npm test            # 43 test logika & database pada SQLite sungguhan (Node ≥ 22.5)
 ```
 
-Hasil v1.5.0: **60/60 lulus**, mencakup skenario brief:
+Hasil v1.6.0: **64/64 lulus**, mencakup skenario brief:
 
 | # | Skenario | Hasil |
 |---|---|---|

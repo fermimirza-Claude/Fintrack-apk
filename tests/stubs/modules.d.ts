@@ -23,13 +23,13 @@ declare module 'react' {
     type ReactElement = any;
     type ComponentProps<T> = T extends (props: infer P) => any ? P : any;
   }
-  const React: { Fragment: any };
+  const React: { Fragment: any; forwardRef: any };
   export default React;
 }
 declare module 'react/jsx-runtime' {
   export const jsx: any;
   export const jsxs: any;
-  export const Fragment: any;
+  export const Fragment: any; forwardRef: any;
 }
 declare namespace JSX {
   type Element = any;
@@ -40,7 +40,7 @@ declare namespace JSX {
 declare module 'react-native' {
   export const View: any, Text: any, TextInput: (props: any) => any, ScrollView: any, Pressable: any, Modal: any, Switch: any,
     ActivityIndicator: any, KeyboardAvoidingView: any, SectionList: any, Image: any, RefreshControl: any;
-  export const Animated: any, Easing: any, StyleSheet: any, Platform: any, Alert: any, AppState: any;
+  export const Animated: any, Easing: any, StyleSheet: any, Platform: any, Alert: any, AppState: any, BackHandler: any;
   export function useColorScheme(): 'light' | 'dark' | null;
   export type StyleProp<T> = any;
   export type ViewStyle = { [k: string]: any };
@@ -115,7 +115,7 @@ declare module 'expo-notifications' {
 declare module 'expo-file-system/legacy' {
   export const cacheDirectory: string | null;
   export const documentDirectory: string | null;
-  export const EncodingType: { UTF8: string };
+  export const EncodingType: { UTF8: string; Base64: string };
   export function writeAsStringAsync(uri: string, s: string, o?: any): Promise<void>;
   export function readAsStringAsync(uri: string, o?: any): Promise<string>;
   export function deleteAsync(uri: string, o?: any): Promise<void>;
@@ -139,7 +139,10 @@ declare module 'expo-image-picker' {
 declare module 'expo-print' { export function printToFileAsync(o: { html: string }): Promise<{ uri: string }> }
 declare module 'node:sqlite' { export const DatabaseSync: any }
 declare module 'node:assert/strict' { const a: any; export default a }
-declare module 'node:fs' { export const mkdtempSync: any, rmSync: any }
+declare module 'node:fs' {
+  export function existsSync(p: string): boolean;
+  export function readFileSync(p: string, e: string): string;
+  export function writeFileSync(p: string, d: string): void; export const mkdtempSync: any, rmSync: any }
 declare module 'node:os' { export const tmpdir: any }
 declare module 'node:path' { export const join: any }
 declare const process: any;

@@ -22,9 +22,11 @@ const PRESETS: PeriodPreset[] = ['today', 'this_week', 'this_month', 'last_month
 const METHOD_COLORS = ['#0FA3A3', '#2563EB', '#F97362', '#A855F7', '#F59E0B', '#16A34A', '#64748B', '#94A3B8'];
 
 export default function ReportsScreen() {
+  const nav = useNavigation<any>();
   const [view, setView] = useState<'summary' | 'calendar'>('summary');
   return (
     <Screen>
+      <Button small variant="secondary" icon="sparkles-outline" title="Rekap bulanan untuk dibagikan" onPress={() => nav.navigate('Recap')} style={{ marginBottom: space.md }} />
       <Segmented value={view} onChange={setView} options={[{ value: 'summary', label: 'Analisis' }, { value: 'calendar', label: 'Kalender' }]} style={{ marginBottom: space.md }} />
       {view === 'summary' ? <SummaryView /> : <CalendarView />}
     </Screen>

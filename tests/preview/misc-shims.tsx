@@ -5,7 +5,15 @@ import * as Io5 from 'react-icons/io5';
 
 // ---- react-native-svg → real SVG elements
 const svgEl = (tag: string) => ({ children, onPress, ...p }: any) => React.createElement(tag, { ...p, onClick: onPress }, children);
-const Svg = ({ children, width, height, ...p }: any) => <svg width={width} height={height} {...p} style={{ display: 'block', flexShrink: 0 }}>{children}</svg>;
+const Svg = React.forwardRef(({ children, width, height, ...p }: any, ref: any) => {
+  const el = React.useRef<any>(null);
+  React.useImperativeHandle(ref, () => ({ toDataURL: (cb: (b: string) => void, o: any) => {
+    const img = new Image();
+    img.onload = () => { const cv = document.createElement('canvas'); cv.width = o.width; cv.height = o.height; cv.getContext('2d')!.drawImage(img, 0, 0, o.width, o.height); cb(cv.toDataURL('image/png').split(',')[1]); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(el.current));
+  } }));
+  return <svg ref={el} width={width} height={height} fontFamily="Roboto, sans-serif" {...p} style={{ display: 'block', flexShrink: 0 }}>{children}</svg>;
+});
 export default Svg;
 export const Circle = svgEl('circle');
 export const G = svgEl('g');
@@ -77,7 +85,7 @@ export const SchedulableTriggerInputTypes = { DATE: 'date' };
 // files / sharing / pickers / print
 export const cacheDirectory = 'file:///cache/';
 export const documentDirectory = 'file:///docs/';
-export const EncodingType = { UTF8: 'utf8' };
+export const EncodingType = { UTF8: 'utf8', Base64: 'base64' };
 export const writeAsStringAsync = async (uri: string, s: string) => { (window as any).__files = { ...((window as any).__files ?? {}), [uri]: s }; };
 export const readAsStringAsync = async (uri: string) => (window as any).__files?.[uri] ?? '';
 export const deleteAsync = async (uri: string) => { delete (window as any).__files?.[uri]; };
